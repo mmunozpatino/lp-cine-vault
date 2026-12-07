@@ -1,8 +1,8 @@
 // Entry point of the background service of LP Cine Vault: the process that keeps working with no window open. The
 // supervisor (backend/supervisor.js) starts it with the app's own .exe as Node; `npm run backend` starts it by hand.
 //
-// The service is a list of modules (backend/service-modules.js) started and stopped together. Today there is one, the
-// HTTP backend. To plug in another one, add it to `createModules` below.
+// The service is a list of modules (backend/service-modules.js) started and stopped together: the HTTP backend and the
+// Telegram bot (backend/bot). To plug in another one, add it to `createModules` below.
 //
 // It uses the user's session on purpose (qBittorrent and Jellyfin need it): no Windows service, no scheduled task.
 
@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDefaultServer, LISTEN, listen } from './server.js';
+import { createBot } from './bot/control.js';
 import paths from './paths.cjs';
 import { createLogger, LOG_NAME } from './service-log.js';
 import { createModuleRegistry } from './service-modules.js';
@@ -73,10 +74,11 @@ export function createHttpModule({ createServer, host, port, listenImpl = listen
 /**
  * THE place where a module plugs into the service: the list of modules in the order they start (they stop in reverse).
  * Each one is `{ name, start(context), stop() }`; `context` is `{ log, dataDir }`. A module that fails does not tire the
- * others. The Telegram bot goes here.
+ * others. The Telegram bot is not critical: if it cannot start, HTTP goes on (and it stays at rest if it is not configured).
+ * `bot` is the one made by createBot (backend/bot/control.js); the HTTP routes use its `control`.
  */
-export function createModules({ createServer, host, port }) {
-  return [createHttpModule({ createServer, host, port })];
+export function createModules({ createServer, host, port, bot = createBot() }) {
+  return [createHttpModule({ createServer, host, port }), bot.module];
 }
 
 function ipcLogger() {
@@ -104,7 +106,8 @@ async function main() {
   const log = ipcLogger();
   const registry = createModuleRegistry({ log, context: { log, dataDir: paths.dataDir() } });
   const service = createService({ registry, version: readVersion() });
-  for (const module of createModules({ createServer: () => createDefaultServer({ service }), host: LISTEN.host, port: LISTEN.port })) registry.add(module);
+  const bot = createBot();
+  for (const module of createModules({ createServer: () => createDefaultServer({ service, bot: bot.control }), host: LISTEN.host, port: LISTEN.port, bot })) registry.add(module);
 
   let closing = null;
   const shutdown = (code = 0) => {

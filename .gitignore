@@ -17,3 +17,6 @@ config.json
 *.pfx
 clave.txt
 .claude/settings.local.json
+bot.json
+bot-state.json
+bot.db*

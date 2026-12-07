@@ -886,11 +886,14 @@ export function isAllowedMailboxUrl(url) {
   }
 }
 
-export function createMailboxReader({ file = botConfigFile, fetchImpl = fetch, now = Date.now, everyMs = 60_000, timeoutMs = 5000 } = {}) {
+// `inProcess` is the bot included in this app (backend/bot): while it is on, its mailbox lives in memory and is the only one
+// used; otherwise everything works as before, with the address and key of the other bot's config.
+export function createMailboxReader({ file = botConfigFile, fetchImpl = fetch, now = Date.now, everyMs = 60_000, timeoutMs = 5000, inProcess = null } = {}) {
   let cache = null;
   let cachedAt = -Infinity;
-  /** True if the bot's config points at the mailbox on this PC (simple mode). Never says the address itself. */
+  /** True if the bot's mailbox is on this PC (the included bot, or the other bot's simple mode). Never says the address itself. */
   function isLocal() {
+    if (inProcess?.active()) return true;
     try {
       const configFile = resolveFile(file);
       return Boolean(configFile) && isLocalMailboxUrl(JSON.parse(readFileSync(configFile, 'utf8')).mailboxUrl);
@@ -903,11 +906,21 @@ export function createMailboxReader({ file = botConfigFile, fetchImpl = fetch, n
     cachedAt = now();
     cache = null;
     try {
-      const configFile = resolveFile(file);
-      if (!configFile) return null;
-      const { mailboxUrl, mailboxKey } = JSON.parse(readFileSync(configFile, 'utf8'));
-      if (!isAllowedMailboxUrl(mailboxUrl) || !mailboxKey) return null;
-      const response = await fetchImpl(`${mailboxUrl.replace(/\/+$/, '')}/api/waiting`, {
+      let send = fetchImpl;
+      let mailboxUrl;
+      let mailboxKey;
+      if (inProcess?.active()) {
+        // The included bot is on: its mailbox in memory. If it is not up yet, nothing is shown (never the other bot's).
+        const box = inProcess.mailbox();
+        if (!box) return null;
+        ({ base: mailboxUrl, key: mailboxKey, fetch: send } = box);
+      } else {
+        const configFile = resolveFile(file);
+        if (!configFile) return null;
+        ({ mailboxUrl, mailboxKey } = JSON.parse(readFileSync(configFile, 'utf8')));
+        if (!isAllowedMailboxUrl(mailboxUrl) || !mailboxKey) return null;
+      }
+      const response = await send(`${mailboxUrl.replace(/\/+$/, '')}/api/waiting`, {
         headers: { Authorization: `Bearer ${mailboxKey}` },
         redirect: 'manual',
         signal: AbortSignal.timeout(timeoutMs),
@@ -1966,6 +1979,7 @@ export function createRequestRemover(
     roots = REQUEST_ROOTS,
     takenRetries = 3,
     features = () => resolveFeatures(null),
+    inProcess = null,
   } = {},
 ) {
   const confirmations = new Map();
@@ -1973,10 +1987,10 @@ export function createRequestRemover(
   const OFF_NOTE = 'está apagado en Programas y funciones: no se puede revisar este pedido.';
   let busy = false;
 
-  async function call(url, { method = 'GET', headers = {}, body } = {}) {
+  async function call(url, { method = 'GET', headers = {}, body } = {}, send = fetchImpl) {
     let response;
     try {
-      response = await fetchImpl(url, {
+      response = await send(url, {
         method,
         redirect: 'manual',
         headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers,
@@ -2086,6 +2100,11 @@ export function createRequestRemover(
   }
 
   function readMailbox() {
+    // The included bot is on: its mailbox in memory (if it is not up, there is none; never the other bot's).
+    if (inProcess?.active()) {
+      const box = inProcess.mailbox();
+      return box ? { url: box.base, key: box.key, fetch: box.fetch } : null;
+    }
     try {
       const configFile = resolveFile(mailboxConfigFile);
       if (!configFile) return null;
@@ -2162,7 +2181,7 @@ export function createRequestRemover(
     const route = mailbox.kind === 'tv' ? `/api/series/requests/${mailbox.id}/cancel` : `/api/requests/${mailbox.id}/cancel`;
     let result;
     try {
-      result = await call(`${box.url}${route}`, { method: 'POST', headers: { Authorization: `Bearer ${box.key}` }, body: {} });
+      result = await call(`${box.url}${route}`, { method: 'POST', headers: { Authorization: `Bearer ${box.key}` }, body: {} }, box.fetch);
     } catch {
       result = undefined;
     }
@@ -3381,6 +3400,7 @@ export function createApp(
     detect = null,
     folders = null,
     service = null,
+    bot = null,
   },
 ) {
   let inFlight = null;
@@ -3438,6 +3458,41 @@ export function createApp(
         auth.logout(token);
         return sendJson(res, 200, { ok: true });
       }
+    }
+
+    // The Telegram bot included in the service. Reading it follows /api/status (outside this PC, with a session); everything
+    // that changes it, and the people's numbers, only from the app of this PC.
+    if (bot && (pathname === '/api/bot' || pathname.startsWith('/api/bot/'))) {
+      if (pathname === '/api/bot') {
+        if (req.method !== 'GET') {
+          res.setHeader('Allow', 'GET');
+          return sendJson(res, 405, { error: 'Solo GET' });
+        }
+        return sendJson(res, ...bot.info({ local: isLocal }));
+      }
+      if (!isLocal || origin === undefined) return sendJson(res, 403, { error: 'Solo desde la app de la PC' });
+      if (pathname === '/api/bot/candidate') {
+        if (req.method !== 'GET') {
+          res.setHeader('Allow', 'GET');
+          return sendJson(res, 405, { error: 'Solo GET' });
+        }
+        return sendJson(res, ...bot.candidate());
+      }
+      const removal = /^\/api\/bot\/people\/(\d{1,15})\/remove$/.exec(pathname);
+      const actions = {
+        '/api/bot/check': (body) => bot.check(body),
+        '/api/bot/save': (body) => bot.save(body),
+        '/api/bot/enable': () => bot.setEnabled(true),
+        '/api/bot/disable': () => bot.setEnabled(false),
+        '/api/bot/people': (body) => bot.addPerson(body),
+      };
+      if (!removal && !Object.hasOwn(actions, pathname)) return sendJson(res, 404, { error: 'No existe' });
+      if (!post) {
+        res.setHeader('Allow', 'POST');
+        return sendJson(res, 405, { error: 'Solo POST' });
+      }
+      const body = await readJsonBody(req);
+      return sendJson(res, ...(removal ? await bot.removePerson(removal[1]) : await actions[pathname](body)));
     }
 
     // Update Radarr, Sonarr or Prowlarr with their own updater. Same protection as stopping and starting: it stops the
@@ -3624,18 +3679,18 @@ export function listen(server, host, port) {
 export const LISTEN = { host: HOST, port: PORT };
 
 /** The real backend with all its parts. backend/service.js starts it as one module of the background service. */
-export function createDefaultServer({ service = null } = {}) {
+export function createDefaultServer({ service = null, bot = null } = {}) {
   const features = createFeatures();
   // Shared: a program that is being updated cannot be stopped or started at the same time, and the other way around.
   const busy = new Set();
   const updates = createUpdater(DEFAULT_CONFIG, { busy });
-  return createApp(createCollector(DEFAULT_CONFIG, { mailbox: createMailboxReader(), features: features.read, updates }), {
+  return createApp(createCollector(DEFAULT_CONFIG, { mailbox: createMailboxReader({ inProcess: bot }), features: features.read, updates }), {
     allowedOrigins: ALLOWED_ORIGINS,
     act: createController(DEFAULT_CONFIG, { busy }),
     updates,
     auth: createAuth(),
     downloads: createDownloadControl(DEFAULT_CONFIG),
-    requests: createRequestRemover(DEFAULT_CONFIG, { features: features.read }),
+    requests: createRequestRemover(DEFAULT_CONFIG, { features: features.read, inProcess: bot }),
     imports: createImporter(DEFAULT_CONFIG),
     jellyfin: createJellyfin(DEFAULT_CONFIG),
     library: createLibrary(DEFAULT_CONFIG, { features: features.read }),
@@ -3643,5 +3698,6 @@ export function createDefaultServer({ service = null } = {}) {
     detect: createDetector(DEFAULT_CONFIG),
     folders: createFolderFixer(DEFAULT_CONFIG),
     service,
+    bot,
   });
 }
