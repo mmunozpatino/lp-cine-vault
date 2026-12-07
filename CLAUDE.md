@@ -52,7 +52,8 @@ Node 22 o más nuevo. Desde la carpeta del repo (rutas siempre entre comillas: l
 
 - `backend/`: sin dependencias de npm, solo módulos nativos. `server.js` (rutas y programas; `createApp`, `createDefaultServer`),
   `service.js` (punto de entrada del servicio), `service-modules.js`, `service-log.js`, `service-lock.cjs`, `supervisor.js`,
-  `paths.cjs` (carpeta de datos, puerto) y `ports.cjs` (lee la configuración del bot, solo lectura).
+  `paths.cjs` (carpeta de datos, puerto), `ports.cjs` (lee los puertos de la configuración del otro bot, solo lectura) y `bot/` (el bot de
+  Telegram, ver "Bot de Telegram" más abajo).
 - `electron/`: ventana, bandeja, `backend.cjs` (lanza y frena el servicio), `updater.cjs` (actualiza Windows).
 - `ui/index.html`: **interfaz vieja y provisoria**, heredada de lp-media-center; las pantallas nuevas vienen en la pieza 3.
 - `android/`: Capacitor, paquete `ar.lp.cinevault`; `AppUpdater.java` y `LpNetworkPlugin.java` actualizan el APK.
@@ -61,7 +62,8 @@ Node 22 o más nuevo. Desde la carpeta del repo (rutas siempre entre comillas: l
 **Identidad (convive con la app anterior sin tocarla):** paquete `lp-cine-vault`, `productName` y `.exe` "LP Cine Vault", appId
 `ar.lp.cinevault`, puerto **8797** (la anterior usa 8787), origen `app://lp-cine-vault`, datos en `%USERPROFILE%\.lp-cine-vault`
 (`auth.json`, `features.json`, `pausa.json`, `jellyfin.key`, `service.log`). Clave de firma local en `~/.lp-cine-vault-firma`.
-La configuración del bot sigue en `%USERPROFILE%\.cine-vault\config.json` y solo se lee. Para pruebas, `LP_CINE_VAULT_DATA`,
+De `%USERPROFILE%\.cine-vault\config.json` (la configuración del otro bot, el instalado) solo se leen, sin escribir, `ports`, `library`,
+`monitor` y la clave de qBittorrent; **nunca** su token, personas, modo ni `mailboxKey`. Para pruebas, `LP_CINE_VAULT_DATA`,
 `LP_CINE_VAULT_PORT` y `LP_CINE_VAULT_HOST` cambian carpeta, puerto y dirección (la app instalada no los usa).
 `scripts/firewall.ps1` crea la regla "LP Cine Vault (LAN y Tailscale)" para el 8797 (hay que correrla con administrador y el
 OK de la usuaria; todavía no se corrió). Los datos de la app anterior (`.lp-media-center`) no se leen ni se migran.
@@ -93,10 +95,53 @@ app (Electron, bandeja) --lanza--> supervisor.js --levanta/vigila--> service.js 
 - **Módulos (`backend/service-modules.js`):** cada uno es `{ name, start(context), stop(), critical? }`; se arrancan en orden y
   se frenan al revés (8 s de tope cada uno). Un módulo que falla no tira a los demás y queda en estado `failed` con su error.
   `critical: true` (solo `http`) hace que el servicio termine si ese módulo falla, para que el supervisor lo reintente.
-  **Dónde se enchufa uno nuevo, por ejemplo el bot de Telegram:** en `createModules` de `backend/service.js`.
+  **Dónde se enchufa uno nuevo:** en `createModules` de `backend/service.js`. Hoy hay dos: `http` (crítico) y `bot` (no crítico).
 - **`GET /api/service`:** `{ version, startedAt, pid, memoryBytes, modules: [{ name, state, since, error, critical }] }`.
   Mismas reglas de acceso que `/api/status` (desde la PC sin login; desde la red, con sesión). `version` viene de `LP_VERSION`
   (la pasa la app) o de `ui/build-info.json`; sin eso, `dev`.
+
+## Bot de Telegram (modo simple, dentro del servicio)
+
+Pedir películas y series por Telegram sin Cloudflare ni otro programa. Está en `backend/bot/`, traído de `media-bot` (privado) sin su
+historia, solo lo del modo simple: `worker/` (el código del buzón, con `schema.sql`) y `agent/` (lo que habla con Radarr, Sonarr,
+qBittorrent y los servicios). Sin dependencias de npm. El instalador, Wrangler, Cloudflare, el puerto local 8790 y la búsqueda de
+versiones del bot viejo **no** vinieron.
+
+- **Archivos:** `runtime.js` (`createBotRuntime`: `start()`/`stop()`, todo lo de una corrida vive adentro y `stop()` lo desarma), `control.js`
+  (`createBot`: el módulo `{ name: 'bot' }` del servicio y lo que usa la API), `shared-config.js` (lo único que se lee de la otra
+  configuración), `agent/simple.js` (el lector de Telegram, long polling), `worker/src/tmdb.js` (cómo se llama a TMDB: clave v3 o token v4).
+- **Configuración propia:** `<datos>\bot.json` = `{ enabled, telegramToken, tmdbKey, mailboxKey, people: [{ id, name }], library?, botName? }`,
+  escrito de forma atómica. Más `bot.db` (SQLite, pedidos y chats) y `bot-state.json`. La `mailboxKey` se genera acá, al azar. El token
+  y las claves nunca salen en una respuesta ni en el registro (`redactor` en `runtime.js` tapa claves, tokens, direcciones y números largos).
+- **Lo que NUNCA se hace:** leer o escribir el token, las personas, el modo o la `mailboxKey` de `.cine-vault\config.json` (ahí corre el bot
+  real: dos programas sobre el mismo bot se pisarían); abrir un puerto (el buzón vive en memoria, nada escucha); llamar a
+  `setWebhook`/`deleteWebhook` (un bot con webhook ya tiene un buzón: se rechaza y se pide crear otro con @BotFather).
+- **Detener:** `stop()` aborta el long polling en curso (dura hasta 50 s, más que los 8 s de tope de `stopAll`), limpia todos los
+  intervalos, espera con un límite a las pasadas en curso y cierra la base. Se puede reiniciar varias veces en el mismo proceso sin
+  duplicar lectores (cambiar el token o apagar y prender lo hace). Lo ya atendido se recuerda en la base (`telegram_offset`, por bot)
+  para no repetir mensajes después de un reinicio.
+- **Sin configurar o apagado:** el módulo queda en reposo (sin error, sin llamadas). Si falla al arrancar, queda `failed` en `/api/service`
+  y el HTTP sigue.
+- **Personas:** una lista vacía no permite a nadie. Quien no está permitido no recibe respuesta; el servicio recuerda **solo en memoria**
+  a la última persona que le escribió en privado (el candidato) durante 10 minutos, para que la usuaria la autorice desde la app.
+- **Telegram 409** (otra PC o programa lee el mismo bot): no se insiste (espera 10, 20, 40, 80 s y 2 min entre intentos), se informa en
+  `state: 'other-pc'` y, si dura más de 2 minutos, se avisa una vez a las personas permitidas.
+- **El resto de la app y el buzón:** si el bot incluido está prendido, `createMailboxReader` y `createRequestRemover` (`backend/server.js`)
+  usan su buzón en memoria (`inProcess`); si no, se comportan como antes, con la dirección y clave de `.cine-vault\config.json`. Si está
+  prendido pero no arrancó, no muestran nada (nunca los pedidos del otro bot). Solo se usa `/api/waiting` y las cancelaciones, nunca
+  `/api/pending`. El `/status` del bot muestra la versión de la app (`LP_VERSION`).
+- **API** (la pantalla de Telegram la usa en la pieza 3): `GET /api/bot` (como `/api/status`: desde la red con sesión; los ids de las
+  personas solo desde la propia PC) y, **solo desde la app de la PC** (mismo `Origin` que `/api/setup`): `POST /api/bot/check`,
+  `/save`, `/enable`, `/disable`, `GET /api/bot/candidate`, `POST /api/bot/people` y `/api/bot/people/<id>/remove`. Errores en español
+  con un `code`. Los cambios se aplican sin reiniciar el servicio.
+- **Probar:** `test/bot/` con Telegram, TMDB, Radarr, Sonarr y qBittorrent simulados (`fakes.js`); nada toca la red ni los programas reales,
+  y `privacy.test.js` frena IP reales, nombres, tokens y cualquier llamada a webhooks. En esta PC corre el bot real: **nunca** probar a mano
+  con un token de verdad ni con el `.cine-vault` real; usar `LP_CINE_VAULT_DATA`, `LP_CINE_VAULT_PORT`, `LP_CINE_VAULT_HOST` y `USERPROFILE`
+  temporales.
+- **`node:sqlite`:** está en el Node del Electron de `package.json` (Electron 45 trae Node 24). `schema.sql` queda desempaquetado con el resto
+  de `backend/` (`asarUnpack`) y se lee desde `app.asar.unpacked`.
+- **Falta (pieza 3):** la pantalla de Ajustes → Telegram, y que la tarjeta "Bot de Telegram" de Estado reconozca al bot incluido (hoy mira el
+  proceso del bot instalado y lo ve apagado).
 
 ## Actualizaciones (implementadas igual que en lp-media-center)
 

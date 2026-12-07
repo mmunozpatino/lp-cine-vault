@@ -11,6 +11,10 @@ En desarrollo: todavía no hay versiones para descargar.
   `%USERPROFILE%\.lp-cine-vault\service.log`.
 - **Actualización dentro de la app**, en la PC y en el celular: avisa al abrir y cada pocas horas, y se puede pedir en Ajustes con
   "Buscar actualizaciones". Las novedades salen de los mensajes de commit.
+- **Bot de Telegram incluido:** el servicio puede atender un bot de Telegram para pedir películas y series, sin Cloudflare ni
+  otro programa. Se configura con el token de @BotFather y una clave de TMDB (la pantalla de Ajustes llega en la próxima
+  etapa; el servicio ya tiene la API). Sin configurar queda en reposo. Con la PC apagada no contesta, pero Telegram guarda los
+  mensajes 24 horas. Necesita Node 22 o más nuevo (`node:sqlite`; la app trae Node 24).
 - Interfaz provisoria, heredada de la app anterior; las pantallas nuevas vienen después.
 
 ## Para desarrollar
