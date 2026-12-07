@@ -1,0 +1,15 @@
+{
+  "appId": "ar.lp.cinevault",
+  "appName": "LP Cine Vault",
+  "webDir": "ui",
+  "server": {
+    "androidScheme": "http",
+    "hostname": "localhost",
+    "cleartext": true
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}
