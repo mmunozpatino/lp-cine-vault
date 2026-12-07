@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { createControl, KEY_IDS } from './control.js';
 import paths from './paths.cjs';
 import ports from './ports.cjs';
 
@@ -3401,6 +3402,7 @@ export function createApp(
     folders = null,
     service = null,
     bot = null,
+    control = null,
   },
 ) {
   let inFlight = null;
@@ -3493,6 +3495,38 @@ export function createApp(
       }
       const body = await readJsonBody(req);
       return sendJson(res, ...(removal ? await bot.removePerson(removal[1]) : await actions[pathname](body)));
+    }
+
+    // The control center (memory, stop and start everything) and the API keys: only from the app of this PC. The keys also ask
+    // for the administrator password, and never go to a log or a cache.
+    if (control && (pathname === '/api/control' || pathname === '/api/control/stop-all' || pathname === '/api/control/start-all')) {
+      if (!isLocal) return sendJson(res, 403, { error: 'Solo desde la app de la PC' });
+      if (pathname === '/api/control') {
+        if (req.method !== 'GET') {
+          res.setHeader('Allow', 'GET');
+          return sendJson(res, 405, { error: 'Solo GET' });
+        }
+        return sendJson(res, ...(await control.info()));
+      }
+      if (!post) {
+        res.setHeader('Allow', 'POST');
+        return sendJson(res, 405, { error: 'Solo POST' });
+      }
+      if (origin === undefined) return sendJson(res, 403, { error: 'Origen no permitido' });
+      const options = { remoteAddress: req.socket.remoteAddress };
+      return sendJson(res, ...(pathname === '/api/control/stop-all' ? await control.stopAll(options) : await control.startAll(options)));
+    }
+    const keyRoute = /^\/api\/parts\/([a-z]+)\/key$/.exec(pathname);
+    if (keyRoute && control && auth) {
+      if (!post) {
+        res.setHeader('Allow', 'POST');
+        return sendJson(res, 405, { error: 'Solo POST' });
+      }
+      if (!isLocal || origin === undefined) return sendJson(res, 403, { error: 'Solo desde la app de la PC' });
+      const body = await readJsonBody(req);
+      const [status, verdict] = auth.verifyAdmin(body);
+      if (status !== 200) return sendJson(res, status, verdict);
+      return sendJson(res, ...(await control.key(keyRoute[1])));
     }
 
     // Update Radarr, Sonarr or Prowlarr with their own updater. Same protection as stopping and starting: it stops the
@@ -3678,15 +3712,34 @@ export function listen(server, host, port) {
 /** The address and port this backend listens on (8797 unless a test overrides it). */
 export const LISTEN = { host: HOST, port: PORT };
 
+/** The API key of Radarr, Sonarr, Prowlarr or Bazarr, read from its own file on this PC. Throws if it cannot. */
+export async function readProgramKey(config, id) {
+  if (!KEY_IDS.includes(id)) throw new Error('sin clave');
+  const service = config.services[id];
+  return id === 'bazarr' ? readBazarrApiKey(service.keyFile) : readXmlApiKey(service.keyFile);
+}
+
 /** The real backend with all its parts. backend/service.js starts it as one module of the background service. */
 export function createDefaultServer({ service = null, bot = null } = {}) {
   const features = createFeatures();
   // Shared: a program that is being updated cannot be stopped or started at the same time, and the other way around.
   const busy = new Set();
   const updates = createUpdater(DEFAULT_CONFIG, { busy });
-  return createApp(createCollector(DEFAULT_CONFIG, { mailbox: createMailboxReader({ inProcess: bot }), features: features.read, updates }), {
-    allowedOrigins: ALLOWED_ORIGINS,
+  const collect = createCollector(DEFAULT_CONFIG, { mailbox: createMailboxReader({ inProcess: bot }), features: features.read, updates });
+  const control = createControl({
     act: createController(DEFAULT_CONFIG, { busy }),
+    collect,
+    bot,
+    features: features.read,
+    file: path.join(DATA_DIR, 'control.json'),
+    run: runCommand,
+    readKey: (id) => readProgramKey(DEFAULT_CONFIG, id),
+    botExe: DEFAULT_CONFIG.botExe,
+  });
+  return createApp(collect, {
+    allowedOrigins: ALLOWED_ORIGINS,
+    act: control.act,
+    control,
     updates,
     auth: createAuth(),
     downloads: createDownloadControl(DEFAULT_CONFIG),

@@ -20,6 +20,16 @@ function withTimeout(promise, ms, message) {
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
+/** `module.live()` is optional: { state: 'running' | 'failed', error?, since? } or null to use the registry's own record. */
+function safeLive(module) {
+  try {
+    const live = module.live?.();
+    return live && (live.state === STATES.running || live.state === STATES.failed) ? live : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createModuleRegistry({ log = { info() {}, warn() {}, error() {} }, now = () => Date.now(), stopTimeoutMs = STOP_TIMEOUT_MS, context = {} } = {}) {
   const entries = [];
 
@@ -53,7 +63,9 @@ export function createModuleRegistry({ log = { info() {}, warn() {}, error() {} 
   }
 
   async function stopOne(entry) {
-    if (entry.state !== STATES.running && entry.state !== STATES.starting) return;
+    // A module recorded as failed that was turned on later (see `live`) still has to be stopped.
+    const aliveLater = entry.state === STATES.failed && safeLive(entry.module)?.state === STATES.running;
+    if (entry.state !== STATES.running && entry.state !== STATES.starting && !aliveLater) return;
     setState(entry, STATES.stopping);
     try {
       await withTimeout(Promise.resolve(entry.module.stop()), stopTimeoutMs, `El módulo ${entry.module.name} no frenó a tiempo`);
@@ -77,13 +89,18 @@ export function createModuleRegistry({ log = { info() {}, warn() {}, error() {} 
     },
     /** [{ name, state, since (ISO), error, critical }] for GET /api/service. Never holds keys. */
     status() {
-      return entries.map((entry) => ({
-        name: entry.module.name,
-        state: entry.state,
-        since: new Date(entry.since).toISOString(),
-        error: entry.error,
-        critical: Boolean(entry.module.critical),
-      }));
+      return entries.map((entry) => {
+        // A module may turn on or off after the service started (the Telegram bot does, from the app): `live()` says how it
+        // really is now, so a module that failed at the start and was turned on later is not shown as failed forever.
+        const live = entry.state === STATES.running || entry.state === STATES.failed ? safeLive(entry.module) : null;
+        return {
+          name: entry.module.name,
+          state: live?.state ?? entry.state,
+          since: new Date(live ? live.since ?? entry.since : entry.since).toISOString(),
+          error: live ? live.error ?? null : entry.error,
+          critical: Boolean(entry.module.critical),
+        };
+      });
     },
     /** The critical modules that failed to start, with their error codes. */
     failedCritical() {

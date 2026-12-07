@@ -63,6 +63,7 @@ export function createBot({ dataDir: givenDir, log: givenLog, fetchImpl = (...ar
   let started = false; // the service started this module
   let closed = false;
   let startFailed = false;
+  let liveSince = now(); // when the bot last changed between working and failing
   let candidate = null; // { id, name, at }, only in memory
   let queue = Promise.resolve();
 
@@ -117,6 +118,7 @@ export function createBot({ dataDir: givenDir, log: givenLog, fetchImpl = (...ar
     if (!wanted || restart) await stopRuntime();
     if (!wanted) {
       startFailed = false;
+      liveSince = now();
       return;
     }
     if (runtime) return;
@@ -142,11 +144,13 @@ export function createBot({ dataDir: givenDir, log: givenLog, fetchImpl = (...ar
     });
     runtime = next;
     startFailed = false;
+    liveSince = now();
     try {
       await next.start();
     } catch (error) {
       if (runtime === next) runtime = null;
       startFailed = true;
+      liveSince = now();
       logger.error(`no se pudo prender (${error?.code ?? 'error'})`);
       // Without the original text: it can hold a path of this PC.
       throw Object.assign(new Error('No se pudo prender el bot de Telegram'), { code: error?.code });
@@ -160,6 +164,7 @@ export function createBot({ dataDir: givenDir, log: givenLog, fetchImpl = (...ar
       log = context.log ?? log;
       closed = false;
       started = true;
+      liveSince = now();
       const config = read();
       if (!isConfigured(config) || !config.enabled) {
         logger.info('en reposo: sin configurar o apagado');
@@ -171,6 +176,12 @@ export function createBot({ dataDir: givenDir, log: givenLog, fetchImpl = (...ar
       closed = true;
       started = false;
       await serial(() => stopRuntime());
+    },
+    /** How it is now, for GET /api/service: turning it on later from the app clears an old failure. */
+    live() {
+      if (!started || closed) return null;
+      if (startFailed) return { state: 'failed', error: 'No se pudo prender el bot de Telegram' };
+      return { state: 'running', since: new Date(liveSince).toISOString() };
     },
   };
 

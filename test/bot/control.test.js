@@ -370,6 +370,31 @@ describe('inside the service: a failing bot never takes HTTP down', () => {
     await registry.stopAll();
   });
 
+  test('a bot that failed at the start and was turned on later from the app is not shown as failed in the module list', async () => {
+    const { createModuleRegistry } = await import('../../backend/service-modules.js');
+    mkdirSync(folder.dir, { recursive: true });
+    writeFileSync(file(), JSON.stringify({ enabled: true, telegramToken: TOKEN, tmdbKey: TMDB_KEY, mailboxKey: 'k'.repeat(40), people: [] }));
+    const deps = runtimeDeps(world);
+    const { openLocalDb } = await import('../../backend/bot/agent/localdb.js');
+    let attempts = 0;
+    const bot = make({ runtimeDeps: { ...deps, openDb: async (...args) => { attempts += 1; if (attempts === 1) throw new Error('first try fails'); return openLocalDb(...args); } } });
+    const registry = createModuleRegistry({ log, context: { log, dataDir: folder.dir } });
+    registry.add(bot.module);
+    await registry.startAll();
+    assert.equal(registry.status()[0].state, 'failed');
+    assert.match(registry.status()[0].error, /bot de Telegram/);
+    // The user turns it off and on again from the app: it works now, and the list says so.
+    await bot.control.setEnabled(false);
+    assert.equal(registry.status()[0].state, 'running');
+    assert.equal(registry.status()[0].error, null);
+    assert.equal((await bot.control.setEnabled(true))[1].state !== 'failed', true);
+    await world.waitFor(() => bot.control.info()[1].state === 'ok');
+    assert.equal(registry.status()[0].state, 'running');
+    await registry.stopAll();
+    // Once the service stops it, the registry's own record counts again.
+    assert.equal(registry.status()[0].state, 'stopped');
+  });
+
   test('the module is plugged in after http, is not critical, and a service can start with it at rest', async () => {
     const { createModules } = await import('../../backend/service.js');
     const modules = createModules({ createServer: () => ({}), host: '127.0.0.1', port: 0 });
