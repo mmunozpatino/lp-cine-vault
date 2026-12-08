@@ -50,9 +50,12 @@
       "icon": "build/icon.png"
     },
     "nsis": {
-      "oneClick": false,
+      "oneClick": true,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh",
       "shortcutName": "LP Cine Vault",
       "uninstallDisplayName": "LP Cine Vault",

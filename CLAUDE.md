@@ -328,3 +328,59 @@ líneas JSON: pasos, `{"type":"admin"}` justo antes del aviso de Windows y una �
   `programs.json` (clave de qBittorrent) pasan por delante de `.cine-vault\config.json`, pero solo con `state: done` y
   `mode: install`. Con `adopt` o sin `setup.json` todo sigue como antes (`F:\Movies\_inbox`, `F:\Series`).
 - **Tests:** `test/setup-*.test.js`. La prueba real (instalar de verdad) solo se hace en Windows Sandbox u otra PC, nunca acá.
+
+## Instalador único: pantallas y NSIS
+
+Un solo `LP-Cine-Vault-Setup.exe` (NSIS, de un clic, por usuario, sin elegir carpeta): instala, abre la app y la app muestra el
+asistente. Contrato con el motor: `diseno-cine-vault/contrato-instalador.md`. Las pantallas no instalan nada: hablan con el motor.
+
+- **Cuándo abre el asistente** (`needsSetup`, `electron/launch.cjs`, puro y con tests): `setup.json` con `state: done` no; `setup.json`
+  con otro estado sí (se retoma); sin `setup.json`, no si `auth.json` y `features.json` ya están configurados (app de antes del
+  asistente); `--updated` (lo pone el instalador al actualizar) nunca; sin instalar (desarrollo) no, salvo `--setup`. Con `--hidden`
+  (inicio de Windows) y el asistente pendiente la app sale sin mostrar nada ni arrancar el servicio. Mientras está pendiente no hay
+  servicio ni inicio con Windows ni bandeja; al terminar (`finish`) arranca todo y abre el panel en `#fuentes` ("Abrir y elegir
+  fuentes") o queda en la bandeja ("Cerrar").
+- **Archivos:** `electron/launch.cjs` (argumentos, `needsSetup`, lector de líneas del motor, reglas de usuario y contraseña),
+  `electron/engine.cjs` (`runEngine`: `spawn` del mismo `.exe` con `ELECTRON_RUN_AS_NODE=1`, JSON por stdin, líneas por stdout, un
+  resultado siempre, aunque el motor se caiga; `runHeadless`), `electron/setup.cjs` (las dos ventanas y sus IPC),
+  `electron/setup-preload.cjs` (`window.lpSetup`, mínimo), `ui/setup/` (`index.html`, `uninstall.html`, `logic.js` puro, `view.js`,
+  `screens.js`, `main.js`, `uninstall.js`, `setup.css`; servidos por `app://lp-cine-vault/setup/`, misma CSP estricta, sin
+  `innerHTML`, scripts clásicos).
+- **Seguridad de los IPC:** cada pedido se acepta solo si sale de la página `/setup/` de la ventana que lo abrió (se comprueba
+  `senderFrame.url` y el id de la ventana). El asistente solo corre `inspect`, `check-folders`, `check-telegram`, `install`, `adopt`; la
+  ventana de desinstalar solo `uninstall-plan` y `uninstall`. Pedidos de hasta 64 KB. Las contraseñas y el token viven solo en las casillas
+  (las pantallas quedan armadas, así Reintentar las vuelve a leer) y en el JSON a stdin: nunca en argumentos, archivos ni registro.
+  La carpeta se elige con `dialog.showOpenDialog`. "Copiar el detalle" usa el portapapeles de la app.
+- **Asistente:** 800 x 600 (mínimo igual), siete pasos del diseño, con scroll si no entra. Contraseña lleva el usuario (por defecto
+  `admin`, sirve también para Jellyfin en la tele). Bienvenida: avisos (`blockers` frenan "Empezar"), `existing` ofrece "Usar el
+  servidor que ya está" (solo usuario y contraseña, comando `adopt`), `partial` explica que se usa lo que ya está, `resume` dice
+  "Retomar". La X pregunta si falta terminar; con la instalación andando, "Cortar" mata el motor (todo es repetible). El aviso `admin`
+  del motor muestra "Windows te va a pedir permiso". Errores: título y texto del motor, "Qué hacer" según el código, paso marcado,
+  Reintentar y Copiar el detalle. Muestra su versión y, en Bienvenida, busca una más nueva (sin internet o sin versiones, no dice nada):
+  "Bajar la versión nueva" usa el mismo `installLatest` verificado, pero SIN `--updated` (`installerArgs`), así al reabrir el asistente
+  sigue pendiente.
+- **`--setup-headless`:** solo con `LP_CINE_VAULT_TEST=1`. Lee `LP_CINE_VAULT_ANSWERS` (`{ mode: "install"|"adopt", folders, user,
+  password, telegram: { token }|null, tailscale }`) y escribe en `LP_CINE_VAULT_OUT` las líneas del motor (más una `{"type":"command"}`
+  antes de cada comando; nunca el pedido). Sale con 0 o 1. Sin candado de instancia y con carpeta de sesión temporal.
+- **Desinstalar:** desde Windows (Aplicaciones) o con "Desinstalar LP Cine Vault" en Ajustes (`lp:uninstall`: abre
+  `Uninstall LP Cine Vault.exe`, al lado del `.exe`, ruta fija). `build/installer.nsh`, en `customUnInit` y ANTES de frenar nada: si NO
+  es `/S` y NO es `--updated`, `ExecWait "LP Cine Vault.exe --uninstall"`; código distinto de 0 = `Quit` sin haber tocado nada. La
+  ventana (`--uninstall`, sin candado de instancia, así abre con la app andando) pregunta: solo la app (el servidor sigue andando) o la
+  app y los programas de `uninstall-plan`, con "Borrar también la configuración" apagado; "Tus películas, series y descargas no se
+  tocan." siempre a la vista; confirmación final, progreso por programa y resultado. Salida 0 = seguir (también con la X ya terminado
+  bien), 1 = cancelar. Después NSIS frena el servicio, cierra "LP Cine Vault.exe" (nunca "LP Media Center"), borra los archivos, los
+  accesos directos y el inicio con Windows. `customCheckAppRunning` evita que el desinstalador interactivo cierre la app antes de la
+  ventana. Con `/S`: solo la app, sin datos ni ventana. **Crítico:** electron-builder corre el desinstalador viejo en cada
+  actualización (`/S ... --updated`): ahí no aparece nada ni se borra nada (doble guarda; la vigila `test/installer-nsis.test.js`).
+- **Instalar:** `customInit` compara `DisplayVersion` del registro con `${VERSION}`: si ya hay una más nueva, pregunta (por defecto
+  No) o, con `/S`, sale sin instalar; va antes de frenar el servicio. Un instalador sin `build-info` (versión "desarrollo", 0.1.0)
+  funciona igual.
+- **Control de versión:** al abrir, cada 6 h y con el botón de Ajustes (versión instalada, "Buscar actualizaciones", última
+  comprobación, "Actualizar ahora" con avance, novedades de la última versión, "Ver versiones anteriores en GitHub"). La bandeja
+  muestra "Versión x" y "Buscar actualizaciones" (abre Ajustes y hace lo mismo que el botón).
+- **Probar sin tocar el servidor:** `npm run preview` sirve `/setup/?scenario=<ok|download-error|admin-denied|existing|partial|resume|
+  blocker>` y `/setup/uninstall.html?scenario=<ok|existing|uninstall-fail>` (`&update=1` ofrece una versión nueva) con el motor simulado
+  `scripts/fake-engine.mjs` (también sirve como motor de mentira: `LP_CINE_VAULT_TEST=1 LP_CINE_VAULT_ENGINE=<ruta> LP_CINE_VAULT_FAKE=<escenario>
+  LP_CINE_VAULT_DATA=<temporal> LP_CINE_VAULT_PORT=<otro> electron . --setup`). **Nunca** correr el instalador ni el desinstalador
+  generados, ni la app empaquetada, sin `LP_CINE_VAULT_DATA` temporal: esta PC es el servidor real. Tests: `test/setup-launch.test.js`,
+  `test/setup-logic.test.js`, `test/installer-nsis.test.js`.
