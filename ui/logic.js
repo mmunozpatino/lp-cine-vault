@@ -25,6 +25,7 @@ const FUNCTION_CHOICES = [
   { id: 'manualImport', name: 'Importar a mano', text: 'Para descargas trabadas, solo en la app de la PC.', needs: ['radarr', 'sonarr'], requires: ['downloads'] },
   { id: 'requests', name: 'Pedidos', text: 'Lo pedido que todavía no llegó, en Pedidos.', needs: ['seerr', 'radarr', 'sonarr', 'bot'] },
   { id: 'order', name: 'Pedir', text: 'Buscar y pedir películas y series desde la app, en la PC y en el celular.', needs: ['radarr', 'sonarr'] },
+  { id: 'sources', name: 'Fuentes', text: 'Ver, probar, pausar y agregar las fuentes de Prowlarr, en la PC y en el celular.', needs: ['prowlarr'] },
   { id: 'deleteRequests', name: 'Borrar pedidos', text: 'La papelera, con la contraseña de administrador.', needs: ['radarr', 'sonarr'] },
   { id: 'library', name: 'Biblioteca', text: 'Lo que ya llegó, en Inicio y en Pedidos.', needs: ['radarr', 'sonarr'] },
   { id: 'jellyfin', name: 'Sección Jellyfin', text: 'Usuarios, dispositivos y acceso rápido, en Ajustes avanzados.', needs: ['jellyfin'] },
@@ -874,4 +875,143 @@ function orderOptionsFor(item, { features = null, isMobile = false } = {}) {
   if (item.localId && orderOn) options.push('cancel-local');
   else if (item.cancelId && functionOn(features, 'deleteRequests')) options.push('cancel');
   return options;
+}
+
+// --- Fuentes: reglas de la pantalla. El servicio decide qué se puede (pide cuenta, captcha, ya agregada); acá solo se dice. ---
+
+const SOURCE_FILTERS = [
+  ['all', 'Todas'],
+  ['open', 'Abiertas'],
+  ['account', 'Piden cuenta'],
+];
+const SOURCES_EMPTY = 'Todavía no elegiste ninguna fuente. Sin fuentes, los pedidos quedan esperando.';
+const SOURCES_NOTICE = 'Con más fuentes, más pedidos se encuentran. Usá solo las que tengas derecho a usar.';
+const SOURCE_COLOR = { ok: 'green', failing: 'yellow', paused: 'grey' };
+
+/** "hace 5 min", "hace 3 horas", "ayer", "hace 4 días". Sin fecha, vacío. */
+function sourceAgo(iso, now = Date.now()) {
+  const time = Date.parse(iso ?? '');
+  if (Number.isNaN(time)) return '';
+  const minutes = Math.max(0, Math.floor((now - time) / 60000));
+  if (minutes < 1) return 'hace un momento';
+  if (minutes < 60) return `hace ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? 'hace 1 hora' : `hace ${hours} horas`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? 'ayer' : `hace ${days} días`;
+}
+
+/** Una fuente de "Tus fuentes": luz (green, yellow o grey), lo que se dice de ella y qué dice el botón de pausa. Sin inventar datos. */
+function sourceRow(source, { now = Date.now(), isMobile = false } = {}) {
+  const grabs = Number.isInteger(source.grabsWeek) ? source.grabsWeek : 0;
+  let note;
+  if (source.state === 'paused') note = isMobile ? 'En pausa' : 'En pausa. No se usa para buscar.';
+  else if (source.state === 'failing') {
+    const since = sourceAgo(source.since, now);
+    note = since ? `No responde desde ${since}` : 'No responde ahora';
+    if (!isMobile) note += '. Se vuelve a probar sola.';
+  } else {
+    const parts = ['Responde'];
+    if (grabs > 0) parts.push(isMobile ? `${grabs} ${grabs === 1 ? 'pedido' : 'pedidos'} esta semana` : `encontró ${grabs} ${grabs === 1 ? 'pedido' : 'pedidos'} esta semana`);
+    if (source.lastTest?.ok) parts.push(`probada ${sourceAgo(source.lastTest.at, now)}`);
+    note = parts.join(' · ');
+  }
+  return {
+    key: source.id,
+    name: source.name,
+    color: SOURCE_COLOR[source.state] ?? 'grey',
+    note,
+    paused: source.state === 'paused',
+    pauseLabel: source.state === 'paused' ? 'Reanudar' : 'Pausar',
+  };
+}
+
+/** "Abierta · películas y series", "Pide cuenta · películas". */
+function sourceKindText(entry) {
+  const what = entry.movies && entry.tv ? 'películas y series' : entry.movies ? 'películas' : 'series';
+  return `${entry.account ? 'Pide cuenta' : 'Abierta'} · ${what}`;
+}
+
+/**
+ * Qué se ofrece en el catálogo para una fuente: 'add' (botón Agregar), 'added' (ya la tiene), 'captcha' (no se agrega desde la app)
+ * o 'pc-only' (pide cuenta y esto es el celular). `notes` son avisos que se escriben debajo.
+ */
+function sourceCatalogAction(entry, { isMobile = false } = {}) {
+  const notes = [];
+  if (entry.note === 'flaresolverr') notes.push('Puede necesitar FlareSolverr, que se configura en Prowlarr.');
+  if (entry.added) return { kind: 'added', label: 'Ya la tenés', notes: [] };
+  if (entry.blocked === 'captcha') return { kind: 'captcha', label: 'Agregar', notes: ['Pide un captcha; se agrega desde Prowlarr, en Ajustes avanzados.'] };
+  if (entry.account && isMobile) return { kind: 'pc-only', label: 'Agregar', notes: ['Se agrega desde la PC'] };
+  return { kind: 'add', label: 'Agregar', notes };
+}
+
+/** El nombre del campo en el formulario: los dos más comunes, como en el diseño; los demás, tal cual los llama Prowlarr. */
+function sourceFieldLabel(field) {
+  const name = String(field.name).toLowerCase();
+  if (name === 'username') return 'Usuario en esa fuente';
+  if (name === 'password') return 'Contraseña o clave de esa fuente';
+  return field.label || field.name;
+}
+
+/** Lo que dice el formulario cuando la fuente no tiene campos que pedir. */
+function sourceFormHint(entry) {
+  if (entry.fields?.length) return null;
+  return entry.account
+    ? 'Esta fuente pide una cuenta, pero la app no sabe qué datos. La app la prueba antes de agregarla; si falla, agregala desde Prowlarr.'
+    : 'Esta fuente no pide datos. La app la prueba antes de agregarla.';
+}
+
+/** Solo lo que escribió la persona, sin vacíos: nunca se manda un campo que no completó. */
+function sourceFieldValues(entries) {
+  const values = {};
+  for (const [name, value] of entries) if (typeof value === 'string' && value !== '') values[name] = value;
+  return values;
+}
+
+/** La dirección de una consulta al catálogo. */
+function sourcesCatalogPath({ q = '', kind = 'all', offset = 0 } = {}) {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  params.set('kind', ['all', 'open', 'account'].includes(kind) ? kind : 'all');
+  params.set('offset', String(Math.max(0, Number(offset) || 0)));
+  return `/api/sources/catalog?${params}`;
+}
+
+/** Suma una página de resultados a lo que ya se ve, sin repetir. */
+function mergeSourceCatalog(current, page) {
+  const seen = new Set(current.map((entry) => entry.key));
+  return [...current, ...page.filter((entry) => !seen.has(entry.key))];
+}
+
+/** Lo que se le dice cuando no se pudo leer la lista o el catálogo. `canStart`: se ofrece "Prender Prowlarr". */
+function sourcesProblem(status, body) {
+  if (status === 503 && body?.code === 'down') {
+    return body.stopped ? { kind: 'stopped', text: body.error, canStart: false } : { kind: 'down', text: 'Prowlarr está apagado. Sin eso no se pueden ver ni agregar fuentes.', canStart: true };
+  }
+  if (status === 403 && body?.code === 'feature-off') return { kind: 'off', text: 'Fuentes está apagado en Ajustes.', canStart: false };
+  if (status === 401) return { kind: 'login', text: 'Hace falta volver a iniciar sesión.', canStart: false };
+  return { kind: 'error', text: 'No se pudieron leer las fuentes. Probá de nuevo en un momento.', canStart: false };
+}
+
+/** El aviso después de una acción, con lo que respondió el servicio. `action`: add, test, pause, resume o remove. */
+function sourceActionMessage(action, status, body, name = 'La fuente') {
+  const error = body?.error;
+  if (status === 0) return { kind: 'bad', text: action === 'add' ? 'No llegó la respuesta de la PC. Mirá tu lista por si quedó agregada.' : 'No llegó la respuesta de la PC.' };
+  if (action === 'add') {
+    if (status === 201) return { kind: 'ok', text: body?.recovered ? `Se agregó ${name}, aunque tardó en responder.` : `Se agregó ${name}. Ya se usa para buscar.` };
+    if (status === 409 && body?.code === 'already-added') return { kind: 'info', text: 'Esa fuente ya está agregada.' };
+    return { kind: 'bad', text: error ?? 'No se pudo agregar la fuente.' };
+  }
+  if (status === 404) return { kind: 'bad', text: error ?? 'Esa fuente ya no está en Prowlarr.' };
+  if (status !== 200) return { kind: 'bad', text: action === 'test' && status === 422 ? `${name} no respondió. ${error ?? ''}`.trim() : error ?? 'No se pudo.' };
+  if (action === 'test') return { kind: 'ok', text: `${name} responde bien.` };
+  if (action === 'pause') return { kind: 'ok', text: `${name} quedó en pausa. No se usa para buscar.` };
+  if (action === 'resume') return { kind: 'ok', text: `${name} volvió a usarse para buscar.` };
+  return { kind: 'ok', text: `Se quitó ${name}. No se tocó nada de tus descargas ni de tu biblioteca.` };
+}
+
+/** Lo que dice el catálogo cuando no hay nada que mostrar. */
+function sourcesCatalogEmpty(q, kind) {
+  if (q) return `No encontramos fuentes para “${q}”. Probá con otro nombre.`;
+  return kind === 'all' ? 'No hay fuentes en el catálogo.' : 'No hay fuentes de ese tipo en el catálogo.';
 }

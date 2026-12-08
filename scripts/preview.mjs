@@ -1,6 +1,6 @@
 // Vista previa de desarrollo de la interfaz: `npm run preview`. Sirve la carpeta ui/ y un servicio SIMULADO con datos inventados,
 // solo en 127.0.0.1 (puerto 8899). No toca ningún programa, ninguna carpeta del usuario ni internet; frenar o prender solo cambia
-// datos en memoria. Se abre con http://127.0.0.1:8899/?scenario=ok|problem|down|stopped|firstrun|searchdown y, para ver la versión del
+// datos en memoria. Se abre con http://127.0.0.1:8899/?scenario=ok|problem|down|stopped|firstrun|searchdown|sourcesdown|nosources y, para ver la versión del
 // celular, con &mobile=1. Abrir el index con ?scenario reinicia el escenario. No viaja en la app (la carpeta scripts/ queda fuera).
 
 import { createServer } from 'node:http';
@@ -13,7 +13,7 @@ const UI_DIR = fileURLToPath(new URL('../ui/', import.meta.url));
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PREVIEW_PORT ?? 8899);
 const DEMO_PASSWORD = 'demo1234';
-const SCENARIOS = ['ok', 'problem', 'down', 'stopped', 'firstrun', 'searchdown'];
+const SCENARIOS = ['ok', 'problem', 'down', 'stopped', 'firstrun', 'searchdown', 'sourcesdown', 'nosources'];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
@@ -187,6 +187,93 @@ function ordersBody() {
   return { items, errors: { downloads: [], requests: null } };
 }
 
+// --- Fuentes (simulado) ---
+// Catálogo inventado de 45 fuentes en orden alfabético (para probar "Ver más"), más cuatro casos: una que pide cuenta, una con captcha,
+// una con FlareSolverr y una que falla al agregarla. Agregar y probar tardan un poco, para ver el estado "Probando…".
+const SOURCE_DELAY_MS = 1200;
+const letterOf = (index) => (index < 26 ? String.fromCharCode(65 + index) : `A${String.fromCharCode(65 + index - 26)}`);
+const CATALOG = [
+  ...Array.from({ length: 45 }, (_, index) => {
+    const account = index % 4 === 1;
+    return {
+      key: `ejemplo-${letterOf(index).toLowerCase()}`,
+      name: `Fuente de ejemplo ${letterOf(index)}`,
+      language: 'es-AR',
+      movies: index % 7 !== 0 || index % 5 === 0,
+      tv: index % 5 !== 0 || index % 7 === 0,
+      account,
+      blocked: null,
+      note: null,
+      fields: account ? [{ name: 'username', label: 'Usuario', secret: false, required: false }, { name: 'password', label: 'Contraseña', secret: true, required: false }] : [],
+    };
+  }),
+  { key: 'ejemplo-cuenta', name: 'Fuente de ejemplo con cuenta y clave', language: 'es-AR', movies: true, tv: true, account: true, blocked: null, note: null, fields: [{ name: 'username', label: 'Usuario', secret: false, required: false }, { name: 'apikey', label: 'Clave de API', secret: true, required: false }, { name: 'cookie', label: 'Cookie', secret: true, required: false }] },
+  { key: 'ejemplo-captcha', name: 'Fuente de ejemplo con captcha', language: 'en-US', movies: true, tv: true, account: false, blocked: 'captcha', note: null, fields: [] },
+  { key: 'ejemplo-flare', name: 'Fuente de ejemplo con FlareSolverr', language: 'en-US', movies: true, tv: false, account: false, blocked: null, note: 'flaresolverr', fields: [] },
+  { key: 'ejemplo-falla', name: 'Fuente de ejemplo que falla al agregarla', language: 'es-AR', movies: false, tv: true, account: false, blocked: null, note: null, fields: [] },
+].sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+const SOURCE_PAGE = 30;
+let sourceSeq = 100;
+const searchable = (value) => String(value).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function freshSources() {
+  const named = (key, extra) => ({ key, name: CATALOG.find((entry) => entry.key === key).name, state: 'ok', since: null, grabsWeek: 0, lastTest: null, ...extra });
+  return [
+    named('ejemplo-a', { id: 1, grabsWeek: 3 }),
+    named('ejemplo-c', { id: 2, lastTest: { at: minutesAgo(60), ok: true } }),
+    named('ejemplo-e', { id: 3, state: 'failing', since: daysAgo(1) }),
+    named('ejemplo-g', { id: 4, state: 'paused' }),
+  ];
+}
+
+const sourcesDown = () => (state.parts.find((part) => part.id === 'prowlarr').state === 'down' ? [503, state.allStopped ? { error: 'Todo está frenado a propósito. Prendé todo de nuevo para ver las fuentes.', code: 'down', stopped: true } : { error: 'Prowlarr está apagado o no responde.', code: 'down' }] : null);
+
+function sourcesBody() {
+  return { sources: state.sources.map(({ key, ...source }) => source), warnings: scenario === 'ok' ? [{ code: 'no-sonarr', message: 'Prowlarr no está conectado con Sonarr: lo que agregues no se usaría para las series.' }] : [] };
+}
+
+function sourcesCatalogBody(params) {
+  const q = (params.get('q') ?? '').trim();
+  const kind = params.get('kind') ?? 'all';
+  const offset = Number(params.get('offset') || 0);
+  if (q.length > 60 || !['all', 'open', 'account'].includes(kind) || !Number.isInteger(offset) || offset < 0) return [400, { error: 'Pedido inválido.', code: 'bad-query' }];
+  const words = searchable(q).split(/\s+/).filter(Boolean);
+  const found = CATALOG.filter((entry) => (kind === 'all' || (kind === 'account') === entry.account) && words.every((word) => searchable(entry.name).includes(word)));
+  const added = new Set(state.sources.map((source) => source.key));
+  const items = found.slice(offset, offset + SOURCE_PAGE).map((entry) => ({ ...entry, added: added.has(entry.key) }));
+  return [200, { items, total: found.length, offset, nextOffset: offset + items.length < found.length ? offset + items.length : null }];
+}
+
+async function handleSourcePost(pathname, body) {
+  const down = sourcesDown();
+  if (down) return down;
+  if (pathname === '/api/sources') {
+    const entry = CATALOG.find((item) => item.key === body.key);
+    if (!entry) return [404, { error: 'Esa fuente no está en el catálogo.', code: 'not-found' }];
+    if (entry.blocked) return [422, { error: 'Esa fuente pide un captcha: se agrega desde Prowlarr, en Ajustes avanzados.', code: 'captcha' }];
+    if (state.sources.some((source) => source.key === entry.key)) return [409, { error: 'Esa fuente ya está agregada.', code: 'already-added' }];
+    await wait(SOURCE_DELAY_MS);
+    if (entry.key === 'ejemplo-falla') return [422, { error: 'La fuente no responde ahora. Probá de nuevo más tarde.', code: 'test-failed' }];
+    if (entry.account && !Object.values(body.fields ?? {}).some(Boolean)) return [422, { error: 'La fuente no aceptó los datos de la cuenta. Revisalos y probá de nuevo.', code: 'test-failed' }];
+    const source = { id: (sourceSeq += 1), key: entry.key, name: entry.name, state: 'ok', since: null, grabsWeek: 0, lastTest: { at: new Date().toISOString(), ok: true } };
+    state.sources.push(source);
+    return [201, { ok: true, id: source.id, name: source.name }];
+  }
+  const action = /^\/api\/sources\/(\d+)\/(test|pause|resume|remove)$/.exec(pathname);
+  const source = action ? state.sources.find((item) => item.id === Number(action[1])) : null;
+  if (!source) return [404, { error: 'Esa fuente ya no está en Prowlarr.', code: 'not-found' }];
+  if (action[2] === 'test') {
+    await wait(SOURCE_DELAY_MS);
+    if (source.state === 'failing') return [422, { error: 'La fuente no responde ahora. Probá de nuevo más tarde.', code: 'test-failed' }];
+    source.lastTest = { at: new Date().toISOString(), ok: true };
+    return [200, { ok: true, id: source.id, message: 'La fuente responde bien.', lastTest: source.lastTest }];
+  }
+  if (action[2] === 'remove') state.sources = state.sources.filter((item) => item !== source);
+  else source.state = action[2] === 'pause' ? 'paused' : 'ok';
+  return [200, { ok: true, id: source.id, message: 'Listo.' }];
+}
+
 let scenario = 'ok';
 let state = null;
 
@@ -200,6 +287,7 @@ function reset(name) {
     botEnabled: true,
     featuresConfigured: scenario !== 'firstrun',
     orders: [],
+    sources: scenario === 'nosources' ? [] : freshSources(),
     downloads: DOWNLOADS.map((item) => ({ ...item })),
     adminConfigured: true,
   };
@@ -211,6 +299,12 @@ function reset(name) {
     sonarr.issues = [{ message: 'Sonarr no puede ver la carpeta de descargas', fix: 'downloadFolder' }];
   }
   if (scenario === 'stopped') stopAll();
+  // sourcesdown: Prowlarr apagado, para ver el aviso de Fuentes y el botón "Prender Prowlarr".
+  if (scenario === 'sourcesdown') {
+    const prowlarr = state.parts.find((part) => part.id === 'prowlarr');
+    prowlarr.state = 'down';
+    prowlarr.startedAt = null;
+  }
   // searchdown: Radarr y Sonarr apagados, para ver el aviso de la búsqueda y el botón "Prender".
   if (scenario === 'searchdown') {
     for (const id of ['radarr', 'sonarr']) {
@@ -335,6 +429,8 @@ async function handleApi(req, res, pathname) {
       const params = new URL(req.url, 'http://preview').searchParams;
       return send(res, ...searchBody(params.get('q'), params.get('type') ?? 'all'));
     }
+    if (pathname === '/api/sources') return send(res, ...(sourcesDown() ?? [200, sourcesBody()]));
+    if (pathname === '/api/sources/catalog') return send(res, ...(sourcesDown() ?? sourcesCatalogBody(new URL(req.url, 'http://preview').searchParams)));
     if (pathname === '/api/bot/candidate') return send(res, 200, { candidate: null });
     if (pathname === '/api/setup') return send(res, 200, { devices: [{ id: 'dev1', name: 'Celular de ejemplo', createdAt: minutesAgo(12) }] });
     if (pathname === '/api/setup/detect') return send(res, 200, { servers: Object.fromEntries(['radarr', 'sonarr', 'prowlarr', 'bazarr', 'qbittorrent', 'jellyfin', 'seerr', 'bot', 'tailscale'].map((id) => [id, { running: true }])) });
@@ -369,6 +465,7 @@ async function handleApi(req, res, pathname) {
     return send(res, 200, { ok: true, job: { phase: 'done', ok: true, message: 'Actualizado (simulado)' } });
   }
   if (pathname === '/api/orders' || pathname.startsWith('/api/orders/')) return send(res, ...handleOrderPost(pathname, body));
+  if (pathname === '/api/sources' || pathname.startsWith('/api/sources/')) return send(res, ...(await handleSourcePost(pathname, body)));
   if (pathname === '/api/downloads/pause' || pathname === '/api/downloads/resume') {
     state.paused = pathname.endsWith('pause');
     return send(res, 200, { ok: true, message: state.paused ? 'Descargas pausadas' : 'Descargas reanudadas' });

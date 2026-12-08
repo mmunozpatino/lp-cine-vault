@@ -171,7 +171,7 @@ describe('estructura de la interfaz', () => {
 
   it('carga todos sus archivos y existen', () => {
     const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-    for (const name of ['dom.js', 'logic.js', 'conn.js', 'state.js', 'actions.js', 'gates.js', 'update.js', 'view-home.js', 'view-pedir.js', 'view-orders.js', 'view-settings.js', 'view-advanced.js', 'main.js']) {
+    for (const name of ['dom.js', 'logic.js', 'conn.js', 'state.js', 'actions.js', 'gates.js', 'update.js', 'view-home.js', 'view-pedir.js', 'view-orders.js', 'view-sources.js', 'view-settings.js', 'view-advanced.js', 'main.js']) {
       assert.ok(scripts.includes(name), name);
     }
     for (const name of [...scripts, 'app.css']) assert.ok(existsSync(new URL(`../ui/${name}`, import.meta.url)), name);
@@ -179,17 +179,17 @@ describe('estructura de la interfaz', () => {
     for (const id of ['shell', 'gate', 'toasts', 'splash', 'splash-text', 'update-banner']) assert.ok(html.includes(`id="${id}"`), id);
   });
 
-  it('no hay Fuentes (etapa 3), y la navegación es Inicio, Pedir, Pedidos y Ajustes', () => {
+  it('la navegación es Inicio, Pedir, Pedidos, Fuentes y Ajustes, en ese orden', () => {
     const main = read('main.js');
-    assert.match(main, /\['inicio', 'Inicio'/);
-    assert.match(main, /\['pedidos', 'Pedidos'/);
-    assert.match(main, /\['ajustes', 'Ajustes'/);
-    assert.match(main, /\['pedir', 'Pedir'/);
-    assert.doesNotMatch(main, /Fuentes/);
+    const order = ['inicio', 'pedir', 'pedidos', 'fuentes', 'ajustes'].map((id) => main.indexOf(`['${id}', `));
+    assert.ok(order.every((at) => at > 0), 'faltan entradas');
+    assert.deepEqual(order, [...order].sort((a, b) => a - b));
+    assert.match(main, /\['fuentes', 'Fuentes', 'sources'\]/);
+    assert.match(main, /fuentes: \[buildSources, updateSources\]/);
   });
 
   it('los datos de afuera entran por textContent: nunca se arma HTML con ellos', () => {
-    for (const name of ['dom.js', 'view-home.js', 'view-pedir.js', 'view-orders.js', 'view-settings.js', 'view-advanced.js', 'tools.js', 'gates.js', 'actions.js', 'update.js', 'main.js']) {
+    for (const name of ['dom.js', 'view-home.js', 'view-pedir.js', 'view-orders.js', 'view-sources.js', 'view-settings.js', 'view-advanced.js', 'tools.js', 'gates.js', 'actions.js', 'update.js', 'main.js']) {
       assert.doesNotMatch(read(name), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, name);
     }
   });

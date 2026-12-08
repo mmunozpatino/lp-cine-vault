@@ -1,16 +1,17 @@
 // Arranque y esqueleto de la app: el menú (barra lateral en la PC, barra de abajo en el celular), el cambio de pantalla por la
-// dirección (#inicio, #pedidos, #ajustes, #avanzados), y la consulta periódica a la PC que alimenta a todas las pantallas.
+// dirección (#inicio, #pedir, #pedidos, #fuentes, #ajustes, #avanzados), y la consulta periódica a la PC que alimenta a todas las pantallas.
 
 const REFRESH_MS = 15000;
 const LIBRARY_MS = 60000;
 const UPDATE_FIRST_MS = 5000;
 const FAILS_BEFORE_SEARCH = 2;
 
-const VIEW_TITLES = { inicio: 'Inicio', pedir: 'Pedir', pedidos: 'Pedidos', ajustes: 'Ajustes', avanzados: 'Ajustes avanzados' };
+const VIEW_TITLES = { inicio: 'Inicio', pedir: 'Pedir', pedidos: 'Pedidos', fuentes: 'Fuentes', ajustes: 'Ajustes', avanzados: 'Ajustes avanzados' };
 const NAV_ITEMS = [
   ['inicio', 'Inicio', 'home'],
   ['pedir', 'Pedir', 'search'],
   ['pedidos', 'Pedidos', 'list'],
+  ['fuentes', 'Fuentes', 'sources'],
   ['ajustes', 'Ajustes', 'settings'],
 ];
 
@@ -45,7 +46,7 @@ function buildShell() {
 function screenFor(id) {
   let screen = screens.get(id);
   if (screen) return screen;
-  const builders = { inicio: [buildHome, updateHome], pedir: [buildPedir, updatePedir], pedidos: [buildOrders, updateOrders], ajustes: [buildSettings, updateSettings], avanzados: [buildAdvanced, updateAdvanced] };
+  const builders = { inicio: [buildHome, updateHome], pedir: [buildPedir, updatePedir], pedidos: [buildOrders, updateOrders], fuentes: [buildSources, updateSources], ajustes: [buildSettings, updateSettings], avanzados: [buildAdvanced, updateAdvanced] };
   const [build, update] = builders[id];
   const section = h('section', { id: `view-${id}`, class: 'view', 'aria-label': VIEW_TITLES[id], hidden: true }, build());
   shellNodes.main.append(section);
@@ -58,6 +59,7 @@ function updateShell() {
   const bot = partById('bot');
   setHidden(shellNodes.botLine, !bot || isMobile);
   setHidden(shellNodes.links.get('pedir'), Boolean(app.status) && !canDo('order'));
+  setHidden(shellNodes.links.get('fuentes'), Boolean(app.status) && !canDo('sources'));
   if (bot) {
     const level = bot.state === 'ok' ? 'ok' : bot.state === 'warning' ? 'warn' : bot.state === 'error' ? 'bad' : 'off';
     shellNodes.botDot.className = `dot lvl-${level}`;
@@ -76,7 +78,7 @@ function renderAll() {
 
 function parseHash() {
   const [view, sub] = location.hash.replace(/^#/, '').split('/');
-  const known = Object.keys(VIEW_TITLES).filter((id) => !(isMobile && id === 'avanzados') && !(id === 'pedir' && app.status && !canDo('order')));
+  const known = Object.keys(VIEW_TITLES).filter((id) => !(isMobile && id === 'avanzados') && !(id === 'pedir' && app.status && !canDo('order')) && !(id === 'fuentes' && app.status && !canDo('sources')));
   return { view: known.includes(view) ? view : 'inicio', sub: sub || null };
 }
 
@@ -92,6 +94,7 @@ function applyRoute(moveFocus) {
   app.view = view;
   app.sub = view === 'ajustes' ? sub : null;
   const screen = screenFor(view);
+  if (view !== 'fuentes' && screens.has('fuentes')) leaveSources();
   for (const [id, other] of screens) setHidden(other.section, id !== view);
   const current = view === 'avanzados' ? 'ajustes' : view;
   for (const [id, link] of shellNodes.links) {
@@ -101,6 +104,7 @@ function applyRoute(moveFocus) {
   document.title = `${VIEW_TITLES[view]} · LP Cine Vault`;
   renderAll();
   if (view === 'ajustes' && app.status) loadSettingsData().then(() => app.view === 'ajustes' && renderAll());
+  if (view === 'fuentes' && app.status) enterSources();
   if (moveFocus) {
     const heading = screen.section.querySelector('h1');
     if (heading) {
@@ -167,6 +171,8 @@ async function doRefresh() {
     isMobile ? null : fetchOptional('/api/control'),
     wantLibrary ? fetchOptional('/api/library') : null,
     fetchOptional('/api/orders'),
+    // Fuentes se consulta solo estando en Fuentes; su pantalla se dibuja con lo que llegue.
+    app.view === 'fuentes' ? loadSources() : null,
   ]);
   if (orders) {
     app.orders = orders;

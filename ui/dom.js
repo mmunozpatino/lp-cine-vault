@@ -59,6 +59,21 @@ const ICONS = {
   ],
   check: [['path', { d: 'M5 12.5l4.5 4.5L19 7.5' }]],
   close: [['path', { d: 'M6 6l12 12M18 6L6 18' }]],
+  sources: [
+    ['path', { d: 'M5 12a7 7 0 0 1 14 0M8.5 12a3.5 3.5 0 0 1 7 0' }],
+    ['circle', { cx: 12, cy: 12, r: 1 }],
+    ['path', { d: 'M12 13v8' }],
+  ],
+  info: [
+    ['circle', { cx: 12, cy: 12, r: 9 }],
+    ['path', { d: 'M12 11v5M12 8h.01' }],
+  ],
+  trash: [['path', { d: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3' }]],
+  more: [
+    ['circle', { cx: 12, cy: 5, r: 1.8, fill: 'currentColor' }],
+    ['circle', { cx: 12, cy: 12, r: 1.8, fill: 'currentColor' }],
+    ['circle', { cx: 12, cy: 19, r: 1.8, fill: 'currentColor' }],
+  ],
 };
 
 /** Un ícono de trazo. Siempre decorativo: el texto del botón o su aria-label dicen lo que hace. */

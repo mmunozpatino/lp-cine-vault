@@ -145,11 +145,11 @@ versiones del bot viejo **no** vinieron.
 
 ## Interfaz (`ui/`)
 
-Pantallas: **Inicio**, **Pedir**, **Pedidos** y **Ajustes** (menú lateral en la PC, barra de abajo en el celular o en ventanas de menos de 860 px),
-más **Ajustes avanzados** (solo PC, `#avanzados`, se entra desde Ajustes). Sin Fuentes (etapa 3). Todo en español.
+Pantallas: **Inicio**, **Pedir**, **Pedidos**, **Fuentes** y **Ajustes** (menú lateral en la PC, barra de abajo en el celular o en ventanas de menos de 860 px),
+más **Ajustes avanzados** (solo PC, `#avanzados`, se entra desde Ajustes). Todo en español.
 
 - **Sin paso de armado:** scripts clásicos que comparten globales, cargados en este orden desde `index.html`: `dom`, `protocol`, `qr`,
-  `logic`, `conn`, `state`, `actions`, `gates`, `update`, `tools`, `view-home`, `view-pedir`, `view-orders`, `view-settings`, `view-advanced`, `main`.
+  `logic`, `conn`, `state`, `actions`, `gates`, `update`, `tools`, `view-home`, `view-pedir`, `view-orders`, `view-sources`, `view-settings`, `view-advanced`, `main`.
   Un nombre global repetido entre archivos rompe todo el script (`Identifier ... has already been declared`): al agregar uno, buscarlo.
 - **`logic.js`:** las reglas puras, sin DOM ni red, y lo único que prueban los tests de la interfaz (`test/ui.test.js`, `test/ui-logic.test.js`
   y `test/features.test.js` lo cargan como texto). El semáforo de Inicio es `homeStatus` (verde "Todo anda", amarillo con el problema y
@@ -160,11 +160,11 @@ más **Ajustes avanzados** (solo PC, `#avanzados`, se entra desde Ajustes). Sin 
 - **CSP sin código ni estilos en la página:** `script-src 'self'`, `style-src 'self'`. Lo dinámico usa variables de CSS por CSSOM (`--pct`).
   Funciona igual con `app://` (Electron, `serveUi` en `electron/main.cjs`) y con Capacitor (`webDir: ui`).
 - **Consulta (`main.js`):** cada 15 s y al volver a la pestaña lee `/api/status`, `/api/bot`, `/api/service`, `/api/control` (solo PC) y
-  `/api/library` (cada minuto) y `/api/orders`. Ajustes suma `/api/server-info` y los dispositivos. Con el servicio caído, la PC ofrece "Solucionar"
+  `/api/library` (cada minuto) y `/api/orders`. Fuentes suma `/api/sources`, solo estando en esa pantalla. Ajustes suma `/api/server-info` y los dispositivos. Con el servicio caído, la PC ofrece "Solucionar"
   (`lp:start-service`, solo app instalada) y el celular vuelve a buscar la PC.
 - **Primer uso:** sin elección guardada, el asistente de programas; sin administrador, crearlo. Solo en la PC.
 - **Vista previa (`npm run preview`, `scripts/preview.mjs`):** sirve `ui/` y un servicio **simulado** en `127.0.0.1:8899`, con datos
-  inventados y sin tocar nada real. Escenarios: `?scenario=ok|problem|down|stopped|firstrun`, y `&mobile=1` para el celular. Abrir el index con
+  inventados y sin tocar nada real. Escenarios: `?scenario=ok|problem|down|stopped|firstrun|searchdown|sourcesdown|nosources`, y `&mobile=1` para el celular. Abrir el index con
   `?scenario` reinicia el estado. Contraseña de administrador de prueba: `demo1234`. Frenar y prender cambia datos en memoria.
   `.claude/launch.json` la declara como "preview". `scripts/` no entra al instalador.
 
@@ -219,6 +219,38 @@ con `test/orders-fakes.js`) usan un Radarr y un Sonarr simulados y carpetas temp
   pisa a la última (`pedir.seq`); doble toque no pide dos veces. Estados de vacío, cargando, sin resultados, programa apagado (con "Prender" si `control`
   está permitido) y error. Después de pedir, aviso con enlace a Pedidos y el resultado cambia de estado. En la vista previa (`npm run preview`),
   `?scenario=searchdown` apaga Radarr y Sonarr; los títulos de ejemplo 902 (queda en espera) y 903 (rechazo) muestran esos caminos.
+
+## Fuentes (etapa 3)
+
+Ver, probar, pausar, quitar y agregar las fuentes (indexadores) de Prowlarr sin abrir Prowlarr, en la PC y en el celular. **Ella elige:** la
+app no recomienda, no preselecciona ni ordena por popularidad (el catálogo sale en orden alfabético) y no trae nombres de fuentes reales
+en el código, los tests ni la vista previa (los de ejemplo son inventados: "Fuente de ejemplo A"). Código en `backend/sources.js`
+(`createSources`, con `prowlarr` inyectado; la clave de Prowlarr solo va en la cabecera) y `ui/view-sources.js`; tests `test/sources*.test.js`
+(con `test/sources-fakes.js`, un Prowlarr simulado) y `test/ui-sources-logic.test.js`.
+
+- **Lista blanca (`guardProwlarr`):** las únicas escrituras posibles son `POST /indexer`, `POST /indexer/test`, `PUT /indexer/<n>?forceSave=true`
+  y `DELETE /indexer/<n>`; lo demás lanza sin llamar a nadie. Las lecturas también están enumeradas. **Nunca** probar contra el Prowlarr real
+  con otra cosa que GET.
+- **Rutas** (la lectura como `/api/status`; lo que cambia necesita el `Origin` de la app, y el celular, sesión): `GET /api/sources`
+  (`{ sources: [{ id, name, state: ok|failing|paused, since, retryAt, grabsWeek, lastTest }], warnings }`; avisa si Prowlarr no está conectado con
+  Radarr o Sonarr; "probada hace…" sale de un registro en memoria), `GET /api/sources/catalog?q=&kind=all|open|account&offset=` (resumido y
+  cacheado 1 hora, 30 por página con `total`; solo torrent con categorías de películas o series, sin los genéricos Torznab, Newznab,
+  TorrentRssIndexer y TorrentPotato), `POST /api/sources` `{ key, fields? }` y `POST /api/sources/<id>/test|pause|resume|remove` (el cliente
+  solo manda el id; pausar cambia solo `enable`).
+- **Agregar:** el servidor busca la definición **fresca** en `/indexer/schema` y solo acepta como `fields` los datos de cuenta de esa entrada
+  (strings de hasta 4000 letras; nunca `baseUrl` ni otro campo). Crea con `enable: true`, el primer perfil de aplicaciones y prioridad 25.
+  Ya agregada es 409; dos iguales a la vez crean una sola. Si Prowlarr no la prueba bien, 422 `test-failed` con un texto fijo en español (sin
+  credenciales ni direcciones). Probar y agregar esperan hasta 60 s; si se corta por tiempo, antes de decir que falló se relee `/indexer`.
+  Las que piden captcha no se agregan desde la app (se explica que es desde Prowlarr, en Ajustes avanzados).
+- **Las fuentes que piden cuenta se agregan solo desde la PC** (403 `pc-only` desde la red, aunque los campos vengan vacíos): el celular habla por
+  HTTP y esa contraseña viajaría sin cifrar. Se comprueba en el servidor.
+- **Función `sources`** (necesita Prowlarr): encendida salvo que se apague, igual que `order`, **sin depender de `control`**. Apagada: 403
+  `feature-off` y no hay menú. Prowlarr apagado o "todo frenado": 503 `down`. Las respuestas nunca incluyen valores de campos ni claves, y el
+  registro no lleva nombres de fuentes.
+- **Pantalla:** menú entre Pedidos y Ajustes (`#fuentes`). PC: dos columnas ("Tus fuentes" con luz verde, amarilla o gris, Probar, Pausar o Reanudar y
+  Quitar con confirmación; "Agregar una fuente" con buscador, filtros y "Ver más"). Celular: lista con menú por fuente y el catálogo detrás de un
+  botón. El formulario se arma al abrirlo y se saca del DOM al terminar o cancelar: las contraseñas no pasan por el estado ni por `localStorage`, y el
+  refresco de 15 s no lo cierra ni le saca el foco. En la vista previa, la fuente "que falla al agregarla", la "con cuenta" y la "con captcha".
 
 ## Centro de control y datos para las pantallas
 
