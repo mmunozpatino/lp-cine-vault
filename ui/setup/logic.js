@@ -138,17 +138,18 @@ function welcomeNotice(inspect) {
   const blockers = (Array.isArray(inspect?.blockers) ? inspect.blockers : []).map(String).filter(Boolean);
   return {
     blockers,
-    kind: blockers.length ? 'blockers' : inspect?.mode === 'existing' ? 'existing' : inspect?.mode === 'partial' ? 'partial' : 'new',
+    // Retomando, lo instalado es nuestro: no se anuncia como si ya hubiera estado.
+    kind: blockers.length ? 'blockers' : inspect?.resume === true ? 'new' : inspect?.mode === 'existing' ? 'existing' : inspect?.mode === 'partial' ? 'partial' : 'new',
     resume: inspect?.resume === true,
     found,
   };
 }
 
-/** Los programas que falta instalar, para pedir las licencias: nombres de la lista del motor, o los de siempre. */
+/** Los programas que falta instalar, para pedir las licencias: nombres de la lista del motor, o los de siempre. Tailscale va aparte: es opcional. */
 function programsToInstall(inspect) {
   const programs = Array.isArray(inspect?.programs) ? inspect.programs : null;
   if (!programs || programs.length === 0) return DEFAULT_PROGRAMS.slice();
-  return programs.filter((program) => !program.installed).map((program) => String(program.name));
+  return programs.filter((program) => !program.installed && program.id !== 'tailscale').map((program) => String(program.name));
 }
 
 /** "A, B y C". */
