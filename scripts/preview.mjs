@@ -1,18 +1,19 @@
 // Vista previa de desarrollo de la interfaz: `npm run preview`. Sirve la carpeta ui/ y un servicio SIMULADO con datos inventados,
 // solo en 127.0.0.1 (puerto 8899). No toca ningún programa, ninguna carpeta del usuario ni internet; frenar o prender solo cambia
-// datos en memoria. Se abre con http://127.0.0.1:8899/?scenario=ok|problem|down|stopped|firstrun y, para ver la versión del
+// datos en memoria. Se abre con http://127.0.0.1:8899/?scenario=ok|problem|down|stopped|firstrun|searchdown y, para ver la versión del
 // celular, con &mobile=1. Abrir el index con ?scenario reinicia el escenario. No viaja en la app (la carpeta scripts/ queda fuera).
 
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mergeOrders } from '../backend/orders-merge.js';
 
 const UI_DIR = fileURLToPath(new URL('../ui/', import.meta.url));
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PREVIEW_PORT ?? 8899);
 const DEMO_PASSWORD = 'demo1234';
-const SCENARIOS = ['ok', 'problem', 'down', 'stopped', 'firstrun'];
+const SCENARIOS = ['ok', 'problem', 'down', 'stopped', 'firstrun', 'searchdown'];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
@@ -40,6 +41,7 @@ function freshParts() {
 const DOWNLOADS = [
   { id: 'd1', title: 'Película de ejemplo', subtitle: null, mediaType: 'movie', quality: '1080p', status: 'downloading', progress: 0.62, timeLeft: '00:25:10', tmdbId: 101 },
   { id: 'd2', title: 'Serie de ejemplo', subtitle: 'T1E3', mediaType: 'tv', quality: '1080p', status: 'downloading', progress: 0.18, timeLeft: '01:10:00', tmdbId: 102 },
+  { id: 'd4', title: 'Película con problema', subtitle: null, mediaType: 'movie', quality: '1080p', status: 'failed', progress: 0.4, timeLeft: null, tmdbId: 104, problems: ['La descarga se cortó (simulado)'] },
   { id: 'd3', title: 'Otra película de ejemplo', subtitle: null, mediaType: 'movie', quality: '1080p', status: 'queued', progress: 0, timeLeft: null, tmdbId: 103 },
 ];
 const REQUESTS = [
@@ -69,6 +71,122 @@ const SERVER_INFO = {
   errors: [],
 };
 
+// --- Pedir (simulado) ---
+// Búsqueda de ejemplo. Pedir la 102 queda en espera ("Radarr apagado"), la 103 la rechaza Radarr, el resto sale bien.
+const SEARCH_MOVIES = [
+  { type: 'movie', id: 901, title: 'La Isla Falsa', year: 2020, overview: 'Una historia inventada para probar la pantalla.', runtime: 110, seasons: [], poster: null, status: 'available' },
+  { type: 'movie', id: 902, title: 'Isla del Norte', year: 2019, overview: 'Al pedirla, Radarr está apagado y queda en espera.', runtime: 95, seasons: [], poster: null, status: 'available' },
+  { type: 'movie', id: 903, title: 'Isla Rechazada', year: 2018, overview: 'Al pedirla, Radarr la rechaza.', runtime: 101, seasons: [], poster: null, status: 'available' },
+  { type: 'movie', id: 904, title: 'Isla en la Biblioteca', year: 2010, overview: 'Ya está en Jellyfin.', runtime: 100, seasons: [], poster: null, status: 'library' },
+  { type: 'movie', id: 905, title: 'Isla Pendiente', year: 2024, overview: 'Ya la pidieron y todavía no aparece.', runtime: 130, seasons: [], poster: null, status: 'ordered', orderedDetail: 'pendiente' },
+];
+const SEARCH_SERIES = [
+  { type: 'tv', id: 951, title: 'Serie Isla', year: 2021, overview: 'Una serie inventada con tres temporadas.', runtime: 45, seasons: [{ number: 1, episodes: 10 }, { number: 2, episodes: 8 }, { number: 3, episodes: null }], poster: null, status: 'available' },
+  { type: 'tv', id: 952, title: 'Serie Isla Completa', year: 2015, overview: 'Está en Jellyfin, pero le falta la temporada 3.', runtime: 40, seasons: [{ number: 1, episodes: 10 }, { number: 2, episodes: 10 }, { number: 3, episodes: 6 }], poster: null, status: 'library', missingSeasons: [3] },
+];
+const STATUS_TEXT = { available: 'Disponible para pedir', library: 'Ya está en Jellyfin' };
+const PROFILE_LIST = [
+  { key: '1080-latino', name: '1080 Latino', hint: 'Doblada al español latino' },
+  { key: '1080-subs', name: '1080 Subtitulado', hint: 'Idioma original con subtítulos en español' },
+  { key: '1080-any', name: '1080 Cualquiera', hint: 'Lo primero que aparezca' },
+];
+let orderSeq = 0;
+let searchedAgainAt = 0;
+
+function searchBody(q, type) {
+  const radarr = state.parts.find((part) => part.id === 'radarr').state !== 'down';
+  const sonarr = state.parts.find((part) => part.id === 'sonarr').state !== 'down';
+  const term = String(q ?? '').trim().toLowerCase();
+  if (term.length < 2 || term.length > 100) return [400, { error: 'Escribí entre 2 y 100 letras para buscar.', code: 'bad-query' }];
+  const warnings = [];
+  const wanted = (kind) => type === 'all' || type === kind;
+  const warn = (source, name) => warnings.push({ source, code: 'down', message: `${name} está apagado o no responde.` });
+  const list = [];
+  const sources = [['movie', radarr, 'radarr', 'Radarr', SEARCH_MOVIES], ['tv', sonarr, 'sonarr', 'Sonarr', SEARCH_SERIES]];
+  for (const [kind, up, source, name, items] of sources) {
+    if (!wanted(kind)) continue;
+    if (!up) warn(source, name);
+    else list.push(items.filter((item) => item.title.toLowerCase().includes(term)));
+  }
+  if (warnings.length && warnings.length === sources.filter(([kind]) => wanted(kind)).length) return [502, { error: warnings.map((w) => w.message).join(' '), code: 'unavailable', warnings, results: [] }];
+  const results = [];
+  for (let index = 0; list.some((items) => index < items.length); index += 1) for (const items of list) if (index < items.length) results.push(items[index]);
+  const local = (item) => state.orders.find((order) => order.type === item.type && (order.tmdbId ?? order.tvdbId) === item.id && order.state !== 'failed');
+  return [200, { q: term, type, warnings, results: results.map((item) => {
+    const ordered = item.status === 'ordered' || (local(item) && item.status === 'available');
+    const status = ordered && !item.missingSeasons ? 'ordered' : item.status;
+    return { ...item, status, statusText: status === 'ordered' ? `Ya pedida: ${item.orderedDetail ?? 'pendiente'}` : STATUS_TEXT[status] };
+  }) }];
+}
+
+function handleOrderPost(pathname, body) {
+  if (pathname === '/api/orders') {
+    const item = [...SEARCH_MOVIES, ...SEARCH_SERIES].find((entry) => entry.type === body.type && entry.id === body.id);
+    if (!item) return [404, { error: 'No se encontró ese título.' }];
+    const profile = PROFILE_LIST.find((entry) => entry.key === body.profile);
+    if (!profile) return [400, { error: 'Elegí cómo la querés.' }];
+    const same = state.orders.find((order) => order.type === item.type && order.tmdbId === (item.type === 'movie' ? item.id : null) && order.tvdbId === (item.type === 'tv' ? item.id : null) && order.state !== 'failed');
+    if (same) return [200, { duplicate: true, order: same }];
+    const previous = state.orders.find((order) => (order.tmdbId ?? order.tvdbId) === item.id && order.type === item.type);
+    const order = {
+      id: previous?.id ?? `o${String((orderSeq += 1)).padStart(12, '0')}`,
+      type: item.type,
+      tmdbId: item.type === 'movie' ? item.id : null,
+      tvdbId: item.type === 'tv' ? item.id : null,
+      title: item.title,
+      year: item.year,
+      poster: null,
+      profileKey: profile.key,
+      profileName: profile.name,
+      requestedBy: 'app',
+      createdAt: new Date().toISOString(),
+      seasons: item.type === 'tv' ? (Array.isArray(body.seasons) ? body.seasons : [1, 2, 3]) : [],
+      state: 'sent',
+      reason: null,
+      waitReason: null,
+      addedByUs: true,
+      sentAt: new Date().toISOString(),
+    };
+    let status = 201;
+    if (item.id === 902) {
+      Object.assign(order, { state: 'waiting', waitReason: 'down', reason: 'Radarr está apagado o no responde. El pedido se manda solo cuando vuelva.', sentAt: null });
+      status = 202;
+    } else if (item.id === 903) {
+      Object.assign(order, { state: 'failed', reason: 'Radarr rechazó La Isla Rechazada: This movie has already been added', sentAt: null });
+      status = 422;
+    }
+    state.orders = [...state.orders.filter((entry) => entry !== previous), order];
+    if (status === 422) return [422, { error: order.reason, code: 'rejected', order }];
+    return [status, { order, ...(status === 202 ? { queued: true } : {}) }];
+  }
+  if (pathname === '/api/orders/search-again') {
+    if (Date.now() - searchedAgainAt < 10 * 60000) return [429, { error: 'Ya se buscó hace poco. Probá de nuevo en 10 min.', code: 'too-soon', retryAfterSec: 600 }];
+    searchedAgainAt = Date.now();
+    return [200, { ok: true, message: 'Se buscó de nuevo. Si aparece una versión, empieza a bajar sola.' }];
+  }
+  const cancel = /^\/api\/orders\/(o\w+)\/cancel$/.exec(pathname);
+  if (cancel) {
+    state.orders = state.orders.filter((order) => order.id !== cancel[1]);
+    return [200, { ok: true }];
+  }
+  const change = /^\/api\/orders\/(o\w+)\/profile$/.exec(pathname);
+  if (change) return [200, { ok: true }];
+  return [404, { error: 'No existe' }];
+}
+
+function ordersBody() {
+  const local = state.orders.map((order) => ({ ...order }));
+  const items = mergeOrders({
+    local,
+    snapshot: {},
+    downloads: state.allStopped ? [] : state.downloads,
+    requests: REQUESTS,
+    ready: LIBRARY.recent,
+    paused: state.paused,
+  });
+  return { items, errors: { downloads: [], requests: null } };
+}
+
 let scenario = 'ok';
 let state = null;
 
@@ -81,6 +199,8 @@ function reset(name) {
     stoppedIds: [],
     botEnabled: true,
     featuresConfigured: scenario !== 'firstrun',
+    orders: [],
+    downloads: DOWNLOADS.map((item) => ({ ...item })),
     adminConfigured: true,
   };
   if (scenario === 'problem') {
@@ -91,6 +211,14 @@ function reset(name) {
     sonarr.issues = [{ message: 'Sonarr no puede ver la carpeta de descargas', fix: 'downloadFolder' }];
   }
   if (scenario === 'stopped') stopAll();
+  // searchdown: Radarr y Sonarr apagados, para ver el aviso de la búsqueda y el botón "Prender".
+  if (scenario === 'searchdown') {
+    for (const id of ['radarr', 'sonarr']) {
+      const part = state.parts.find((item) => item.id === id);
+      part.state = 'down';
+      part.startedAt = null;
+    }
+  }
 }
 
 function stopAll() {
@@ -128,7 +256,7 @@ function statusBody() {
     generatedAt: new Date().toISOString(),
     network: { lanIp: '192.0.2.10', tailscaleIp: '198.51.100.7' },
     parts: state.parts,
-    downloads: { items: stopped ? [] : DOWNLOADS, errors: [] },
+    downloads: { items: stopped ? [] : state.downloads, errors: [] },
     requests: { items: REQUESTS, total: REQUESTS.length, error: null },
     paused: state.paused,
     disks: {
@@ -201,6 +329,12 @@ async function handleApi(req, res, pathname) {
     if (pathname === '/api/control') return send(res, 200, controlBody());
     if (pathname === '/api/library') return send(res, 200, LIBRARY);
     if (pathname === '/api/server-info') return send(res, 200, SERVER_INFO);
+    if (pathname === '/api/orders') return send(res, 200, ordersBody());
+    if (pathname === '/api/order-profiles') return send(res, 200, { movie: { profiles: PROFILE_LIST, default: '1080-latino' }, tv: { profiles: PROFILE_LIST, default: '1080-latino' }, warnings: [] });
+    if (pathname === '/api/search') {
+      const params = new URL(req.url, 'http://preview').searchParams;
+      return send(res, ...searchBody(params.get('q'), params.get('type') ?? 'all'));
+    }
     if (pathname === '/api/bot/candidate') return send(res, 200, { candidate: null });
     if (pathname === '/api/setup') return send(res, 200, { devices: [{ id: 'dev1', name: 'Celular de ejemplo', createdAt: minutesAgo(12) }] });
     if (pathname === '/api/setup/detect') return send(res, 200, { servers: Object.fromEntries(['radarr', 'sonarr', 'prowlarr', 'bazarr', 'qbittorrent', 'jellyfin', 'seerr', 'bot', 'tailscale'].map((id) => [id, { running: true }])) });
@@ -234,6 +368,7 @@ async function handleApi(req, res, pathname) {
     }
     return send(res, 200, { ok: true, job: { phase: 'done', ok: true, message: 'Actualizado (simulado)' } });
   }
+  if (pathname === '/api/orders' || pathname.startsWith('/api/orders/')) return send(res, ...handleOrderPost(pathname, body));
   if (pathname === '/api/downloads/pause' || pathname === '/api/downloads/resume') {
     state.paused = pathname.endsWith('pause');
     return send(res, 200, { ok: true, message: state.paused ? 'Descargas pausadas' : 'Descargas reanudadas' });

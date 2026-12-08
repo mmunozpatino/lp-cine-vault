@@ -6,9 +6,10 @@ const LIBRARY_MS = 60000;
 const UPDATE_FIRST_MS = 5000;
 const FAILS_BEFORE_SEARCH = 2;
 
-const VIEW_TITLES = { inicio: 'Inicio', pedidos: 'Pedidos', ajustes: 'Ajustes', avanzados: 'Ajustes avanzados' };
+const VIEW_TITLES = { inicio: 'Inicio', pedir: 'Pedir', pedidos: 'Pedidos', ajustes: 'Ajustes', avanzados: 'Ajustes avanzados' };
 const NAV_ITEMS = [
   ['inicio', 'Inicio', 'home'],
+  ['pedir', 'Pedir', 'search'],
   ['pedidos', 'Pedidos', 'list'],
   ['ajustes', 'Ajustes', 'settings'],
 ];
@@ -44,7 +45,7 @@ function buildShell() {
 function screenFor(id) {
   let screen = screens.get(id);
   if (screen) return screen;
-  const builders = { inicio: [buildHome, updateHome], pedidos: [buildOrders, updateOrders], ajustes: [buildSettings, updateSettings], avanzados: [buildAdvanced, updateAdvanced] };
+  const builders = { inicio: [buildHome, updateHome], pedir: [buildPedir, updatePedir], pedidos: [buildOrders, updateOrders], ajustes: [buildSettings, updateSettings], avanzados: [buildAdvanced, updateAdvanced] };
   const [build, update] = builders[id];
   const section = h('section', { id: `view-${id}`, class: 'view', 'aria-label': VIEW_TITLES[id], hidden: true }, build());
   shellNodes.main.append(section);
@@ -56,6 +57,7 @@ function screenFor(id) {
 function updateShell() {
   const bot = partById('bot');
   setHidden(shellNodes.botLine, !bot || isMobile);
+  setHidden(shellNodes.links.get('pedir'), Boolean(app.status) && !canDo('order'));
   if (bot) {
     const level = bot.state === 'ok' ? 'ok' : bot.state === 'warning' ? 'warn' : bot.state === 'error' ? 'bad' : 'off';
     shellNodes.botDot.className = `dot lvl-${level}`;
@@ -65,7 +67,7 @@ function updateShell() {
 
 function renderAll() {
   if (!shellNodes) return;
-  app.rows = buildOrderRows({ status: app.status, library: app.library, features: currentFeatures(), isMobile });
+  app.rows = app.orders ? buildUnifiedRows({ orders: app.orders, features: currentFeatures(), isMobile }) : buildOrderRows({ status: app.status, library: app.library, features: currentFeatures(), isMobile });
   updateShell();
   screenFor(app.view).update();
 }
@@ -74,7 +76,7 @@ function renderAll() {
 
 function parseHash() {
   const [view, sub] = location.hash.replace(/^#/, '').split('/');
-  const known = Object.keys(VIEW_TITLES).filter((id) => !(isMobile && id === 'avanzados'));
+  const known = Object.keys(VIEW_TITLES).filter((id) => !(isMobile && id === 'avanzados') && !(id === 'pedir' && app.status && !canDo('order')));
   return { view: known.includes(view) ? view : 'inicio', sub: sub || null };
 }
 
@@ -159,12 +161,17 @@ async function doRefresh() {
     return;
   }
   const wantLibrary = Date.now() - app.libraryAt > LIBRARY_MS;
-  const [bot, service, control, library] = await Promise.all([
+  const [bot, service, control, library, orders] = await Promise.all([
     fetchOptional('/api/bot'),
     fetchOptional('/api/service'),
     isMobile ? null : fetchOptional('/api/control'),
     wantLibrary ? fetchOptional('/api/library') : null,
+    fetchOptional('/api/orders'),
   ]);
+  if (orders) {
+    app.orders = orders;
+    app.ordersAt = Date.now();
+  }
   if (bot) app.bot = bot;
   if (service) app.service = service;
   if (control) app.control = control;

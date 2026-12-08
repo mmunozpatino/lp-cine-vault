@@ -8,6 +8,7 @@ const app = {
   bot: null, // GET /api/bot (el bot incluido)
   service: null, // GET /api/service
   library: null, // GET /api/library (lo que llegó)
+  orders: null, // GET /api/orders: todo lo pedido en un listado sin duplicados (null si el servicio no lo tiene)
   libraryAt: 0,
   serverInfo: null, // GET /api/server-info (lo que usa el servidor)
   serverInfoAt: 0,

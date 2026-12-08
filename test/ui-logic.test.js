@@ -162,7 +162,7 @@ describe('estructura de la interfaz', () => {
     assert.match(csp, /script-src 'self'(;|$)/);
     assert.match(csp, /style-src 'self'(;|$)/);
     assert.doesNotMatch(csp, /unsafe-inline/);
-    assert.match(csp, /img-src 'self' https:\/\/image\.tmdb\.org data:/);
+    assert.match(csp, /img-src 'self' https:\/\/image\.tmdb\.org https:\/\/artworks\.thetvdb\.com data:/);
     assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/);
     assert.doesNotMatch(html, /<style|style="|\son[a-z]+=/);
     assert.doesNotMatch(html, /https?:\/\/(?!image\.tmdb\.org)[^"' ]*(cdn|googleapis|unpkg|jsdelivr)/i);
@@ -171,7 +171,7 @@ describe('estructura de la interfaz', () => {
 
   it('carga todos sus archivos y existen', () => {
     const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-    for (const name of ['dom.js', 'logic.js', 'conn.js', 'state.js', 'actions.js', 'gates.js', 'update.js', 'view-home.js', 'view-orders.js', 'view-settings.js', 'view-advanced.js', 'main.js']) {
+    for (const name of ['dom.js', 'logic.js', 'conn.js', 'state.js', 'actions.js', 'gates.js', 'update.js', 'view-home.js', 'view-pedir.js', 'view-orders.js', 'view-settings.js', 'view-advanced.js', 'main.js']) {
       assert.ok(scripts.includes(name), name);
     }
     for (const name of [...scripts, 'app.css']) assert.ok(existsSync(new URL(`../ui/${name}`, import.meta.url)), name);
@@ -179,16 +179,17 @@ describe('estructura de la interfaz', () => {
     for (const id of ['shell', 'gate', 'toasts', 'splash', 'splash-text', 'update-banner']) assert.ok(html.includes(`id="${id}"`), id);
   });
 
-  it('no hay Pedir ni Fuentes, y la navegación es Inicio, Pedidos y Ajustes', () => {
+  it('no hay Fuentes (etapa 3), y la navegación es Inicio, Pedir, Pedidos y Ajustes', () => {
     const main = read('main.js');
     assert.match(main, /\['inicio', 'Inicio'/);
     assert.match(main, /\['pedidos', 'Pedidos'/);
     assert.match(main, /\['ajustes', 'Ajustes'/);
-    assert.doesNotMatch(main, /Fuentes|'Pedir'/);
+    assert.match(main, /\['pedir', 'Pedir'/);
+    assert.doesNotMatch(main, /Fuentes/);
   });
 
   it('los datos de afuera entran por textContent: nunca se arma HTML con ellos', () => {
-    for (const name of ['dom.js', 'view-home.js', 'view-orders.js', 'view-settings.js', 'view-advanced.js', 'tools.js', 'gates.js', 'actions.js', 'update.js', 'main.js']) {
+    for (const name of ['dom.js', 'view-home.js', 'view-pedir.js', 'view-orders.js', 'view-settings.js', 'view-advanced.js', 'tools.js', 'gates.js', 'actions.js', 'update.js', 'main.js']) {
       assert.doesNotMatch(read(name), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, name);
     }
   });

@@ -670,7 +670,9 @@ function recentArrivals(library, max, now = Date.now()) {
 }
 
 /** Un afiche de TMDB, solo si la ruta tiene la forma esperada. Sin eso, la interfaz dibuja un marcador. */
-const posterUrl = (path) => (/^\/[\w.-]+$/.test(path ?? '') ? `https://image.tmdb.org/t/p/w185${path}` : null);
+const POSTER_URL = /^https:\/\/(image\.tmdb\.org|artworks\.thetvdb\.com)\/[\w./~%-]{1,300}$/;
+/** Una ruta de TMDB ("/abc.jpg") o una dirección completa de uno de los dos sitios de imágenes conocidos. Todo lo demás, nada. */
+const posterUrl = (path) => (/^\/[\w.-]+$/.test(path ?? '') ? `https://image.tmdb.org/t/p/w185${path}` : POSTER_URL.test(path ?? '') ? path : null);
 
 // --- Centro de control: memoria y discos ---
 
@@ -722,4 +724,154 @@ function botSettingsText(bot) {
 function currentNews(versions, info) {
   const entry = versions.find((item) => item.version === info?.version);
   return entry?.changes.length ? entry : null;
+}
+
+// --- Pedir: lo que se ve de una búsqueda y cómo queda un pedido. Reglas puras; el servicio decide qué se puede pedir. ---
+
+const ORDER_STATUS_COLOR = { available: 'green', library: 'violet', ordered: 'gold' };
+
+/** 166 -> "2 h 46 min"; 45 -> "45 min"; sin dato, vacío. */
+function runtimeText(minutes) {
+  if (!Number.isInteger(minutes) || minutes <= 0) return '';
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (!hours) return `${rest} min`;
+  return rest ? `${hours} h ${rest} min` : `${hours} h`;
+}
+
+/** "Película · 2024 · 2 h 46 min" o "Serie · 2024 · 2 temporadas". */
+function orderResultMeta(result) {
+  const parts = [result.type === 'tv' ? 'Serie' : 'Película'];
+  if (result.year) parts.push(String(result.year));
+  if (result.type === 'tv') {
+    const count = result.seasons?.length ?? 0;
+    if (count) parts.push(count === 1 ? '1 temporada' : `${count} temporadas`);
+  } else if (runtimeText(result.runtime)) {
+    parts.push(runtimeText(result.runtime));
+  }
+  return parts.join(' · ');
+}
+
+/** Las temporadas que se pueden pedir: las que faltan si la serie ya está en Sonarr, y si no todas menos los especiales. */
+function orderableSeasons(result) {
+  if (result.type !== 'tv') return [];
+  const all = (result.seasons ?? []).map((season) => season.number).filter((number) => number > 0);
+  if (result.status === 'available') return all;
+  const missing = result.missingSeasons ?? [];
+  return all.length ? all.filter((number) => missing.includes(number)) : missing;
+}
+
+/** Se ofrece pedir lo disponible, y de una serie que ya está, lo que le falta. Nunca lo que ya está completo o ya pedido. */
+function canOrderResult(result) {
+  if (result.status === 'available') return true;
+  return result.type === 'tv' && orderableSeasons(result).length > 0;
+}
+
+/** El perfil que queda elegido: el que se recordó en este dispositivo si todavía se ofrece, si no el del servicio. */
+function pickOrderProfile(choices, remembered) {
+  const list = choices?.profiles ?? [];
+  if (remembered && list.some((profile) => profile.key === remembered)) return remembered;
+  if (choices?.default && list.some((profile) => profile.key === choices.default)) return choices.default;
+  return list[0]?.key ?? null;
+}
+
+const orderButtonLabel = (profileName) => (profileName ? `Pedir en ${profileName}` : 'Pedir');
+
+/** Lo que se le dice a la persona cuando la búsqueda no pudo ir bien. `missing` son los programas que no respondieron. */
+function orderSearchProblem(body, status) {
+  const warnings = body?.warnings ?? [];
+  const down = warnings.filter((warning) => warning.code === 'down').map((warning) => warning.source);
+  if (status === 502 && warnings.length) {
+    const names = warnings.map((warning) => (warning.source === 'radarr' ? 'Radarr' : 'Sonarr'));
+    const all = [...new Set(names)].join(' y ');
+    return { kind: 'down', text: `${all} ${names.length > 1 ? 'no responden' : 'no responde'}. Sin eso no se puede buscar.`, canStart: down };
+  }
+  if (status === 429 || status >= 500 || !status) return { kind: 'error', text: 'No se pudo buscar ahora. Probá de nuevo en un momento.', canStart: [] };
+  return { kind: 'error', text: body?.error ?? 'No se pudo buscar.', canStart: [] };
+}
+
+/** Aviso de una búsqueda que sí trajo resultados pero sin uno de los dos programas. */
+function orderPartialNotice(warnings) {
+  const list = warnings ?? [];
+  if (!list.length) return null;
+  const named = list.map((warning) => (warning.source === 'radarr' ? 'las películas' : 'las series'));
+  return { text: `Solo se muestra una parte: no se pudo buscar ${[...new Set(named)].join(' ni ')}. ${list[0].message}`, canStart: list.filter((warning) => warning.code === 'down').map((warning) => warning.source) };
+}
+
+/** Qué se muestra después de pedir, con la respuesta del servicio. */
+function orderResultMessage(status, body) {
+  const order = body?.order;
+  if (status === 201) return { kind: 'ok', text: 'Pedida. Ya la está buscando.', done: true };
+  if (status === 200 && body?.duplicate) return { kind: 'info', text: 'Ya estaba pedida. No se volvió a pedir.', done: true };
+  if (status === 202) return { kind: 'info', text: `Quedó en espera: ${order?.reason ?? 'se manda sola cuando vuelva el programa'}`, done: true };
+  if (status === 422) return { kind: 'bad', text: body?.error ?? 'Radarr o Sonarr no aceptaron el pedido.', done: false };
+  if (status === 401) return { kind: 'bad', text: 'Hace falta volver a iniciar sesión.', done: false };
+  if (status === 403) return { kind: 'bad', text: body?.error ?? 'Pedir está apagado en Ajustes.', done: false };
+  return { kind: 'bad', text: body?.error ?? 'No se pudo pedir.', done: false };
+}
+
+/** Cómo queda el resultado después de pedir: ya no se ofrece lo que quedó pedido. */
+function resultAfterOrder(result, requestedSeasons) {
+  if (result.type === 'tv' && result.status !== 'available') {
+    const left = orderableSeasons(result).filter((number) => !(requestedSeasons ?? []).includes(number));
+    if (left.length) return { ...result, missingSeasons: left };
+  } else if (result.type === 'tv' && requestedSeasons?.length) {
+    const all = orderableSeasons(result);
+    if (requestedSeasons.length < all.length) return { ...result, status: 'ordered', statusText: 'Ya pedida: pendiente', missingSeasons: all.filter((number) => !requestedSeasons.includes(number)), partial: true };
+  }
+  return { ...result, status: 'ordered', statusText: 'Ya pedida: pendiente', missingSeasons: [] };
+}
+
+// --- Pedidos unificado: las filas salen del listado del servicio (GET /api/orders), que ya junta todo sin duplicados. ---
+
+const ORDER_ORIGIN_TEXT = { app: 'desde la app', celular: 'desde el celular', telegram: 'por Telegram', seerr: 'por Seerr' };
+
+function unifiedRow(item, { canDelete, canCancelLocal, canOptions, now, isMobile = false }) {
+  const seasons = item.seasons?.length ? ` · ${item.seasons.length === 1 ? 'temporada' : 'temporadas'} ${item.seasons.join(', ')}` : '';
+  const origin = ORDER_ORIGIN_TEXT[item.requestedBy];
+  const when = item.group === 'ready' ? (item.arrivedAt ? `llegó ${agoDays(item.arrivedAt, now) || arrivalDate(item.arrivedAt, now)}` : '') : agoDays(item.createdAt, now);
+  const meta = [`${kindLabel(item.kind)}${item.kind === 'tv' && item.seasons?.length ? seasons : ''}`, item.profile ?? item.quality, origin ? `pedida ${origin}` : null, when].filter(Boolean).join(' · ');
+  const actions = [];
+  if (item.group === 'bad') {
+    if ((canOptions || item.importItem) && (item.searchRef || item.canChangeProfile || item.reorderRef || item.importItem || item.localId || item.cancelId)) actions.push({ type: 'options', label: isMobile ? 'Opciones' : 'Ver opciones', item });
+  } else if (item.group === 'ready') {
+    if (canDelete && item.deleteId) actions.push({ type: 'delete', label: 'Borrar', id: item.deleteId, title: item.title });
+  } else if (item.localId && item.state === 'Pendiente' && !item.cancelId && canCancelLocal) {
+    actions.push({ type: 'cancel-local', label: 'Cancelar', id: item.localId, title: item.title });
+  } else if (item.cancelId && canDelete) {
+    actions.push({ type: 'cancel', label: 'Cancelar', id: item.cancelId, title: item.title });
+  }
+  return {
+    key: item.key,
+    group: item.group,
+    color: GROUP_COLOR[item.group] ?? 'grey',
+    title: item.title,
+    meta,
+    state: item.state,
+    progress: item.progress ?? (item.group === 'bad' ? 1 : 0),
+    note: item.note,
+    actions,
+    source: item.source,
+    posterPath: item.poster ?? item.posterPath ?? null,
+  };
+}
+
+/** Todas las filas de Pedidos con el listado del servicio. Sin él (servicio viejo), se arma como antes. */
+function buildUnifiedRows({ orders, features = null, isMobile = false, now = Date.now() } = {}) {
+  const canDelete = functionOn(features, 'deleteRequests');
+  const canCancelLocal = functionOn(features, 'order');
+  const canOptions = functionOn(features, 'order') || functionOn(features, 'deleteRequests') || (!isMobile && functionOn(features, 'manualImport'));
+  return (orders?.items ?? []).map((item) => unifiedRow(item, { canDelete, canCancelLocal, canOptions, now, isMobile }));
+}
+
+/** Qué ofrece "Ver opciones" para esta fila, según lo que el servicio dice que se puede y lo que la persona tiene encendido. */
+function orderOptionsFor(item, { features = null, isMobile = false } = {}) {
+  const orderOn = functionOn(features, 'order');
+  const options = [];
+  if (orderOn && item.searchRef) options.push('search');
+  if (orderOn && (item.canChangeProfile || item.reorderRef)) options.push('profile');
+  if (!isMobile && functionOn(features, 'manualImport') && item.importItem) options.push('import');
+  if (item.localId && orderOn) options.push('cancel-local');
+  else if (item.cancelId && functionOn(features, 'deleteRequests')) options.push('cancel');
+  return options;
 }

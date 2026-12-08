@@ -31,6 +31,8 @@ function createOrderRow() {
 function actionButton(action) {
   const onClick = () => {
     if (action.type === 'import') openImportDialog(action.item);
+    else if (action.type === 'options') openOrderOptions(action.item);
+    else if (action.type === 'cancel-local') cancelLocalOrder(action.id, action.title);
     else openDeleteDialog(action.id, action.title, action.type === 'delete' ? 'Borrar' : 'Cancelar');
   };
   return button(action.label, onClick, action.type === 'delete' ? 'danger-outline' : '');
@@ -46,7 +48,7 @@ function updateOrderRow(node, row) {
   setProgress(bar, row.progress ?? 0, row.color);
   setText(note, row.note);
   setPoster(poster, row.posterPath ?? null);
-  const signature = row.actions.map((action) => `${action.type}:${action.id ?? action.item?.downloadId ?? ''}`).join('|');
+  const signature = row.actions.map((action) => `${action.type}:${action.id ?? action.item?.key ?? action.item?.downloadId ?? ''}:${action.label}`).join('|');
   if (signature !== node.refs.signature) {
     node.refs.signature = signature;
     actions.replaceChildren(...row.actions.map(actionButton));

@@ -391,3 +391,110 @@ async function watchUpdate(id) {
   app.updateJobs.delete(id);
   renderAll();
 }
+
+// --- Pedidos con problema: "Ver opciones" ---
+// Buscar de nuevo, pedirlo con otro perfil, importar a mano (solo en la PC) o cancelar. Qué se ofrece lo decide
+// orderOptionsFor con lo que el servicio dijo de ese pedido; sin contraseña salvo lo que ya estaba en Radarr o Sonarr.
+
+async function sendOrderAction(path, body) {
+  try {
+    const { status, json } = await apiJson(path, { method: 'POST', body, timeoutMs: ACTION_TIMEOUT_MS });
+    return { ok: status >= 200 && status < 300, status, json };
+  } catch {
+    return { ok: false, status: 0, json: { error: 'No llegó la respuesta de la PC.' } };
+  }
+}
+
+async function openOrderOptions(item) {
+  const dialog = openDialog({ title: item.title, kicker: 'Con problema' });
+  const options = orderOptionsFor(item, { features: currentFeatures(), isMobile });
+  const result = h('p', { class: 'muted', role: 'status' });
+  const show = (ok, text) => {
+    result.className = ok ? 'ok-text' : 'form-error';
+    setText(result, text);
+  };
+  const blocks = [h('p', { text: item.note })];
+  const optionBlock = (title, text, ...controls) => h('div', { class: 'option-block' }, h('strong', { text: title }), text ? h('p', { class: 'muted small-text', text }) : null, ...controls);
+
+  if (options.includes('search')) {
+    const again = button('Buscar de nuevo', async () => {
+      again.disabled = true;
+      const reply = await sendOrderAction('/api/orders/search-again', item.searchRef);
+      show(reply.ok, reply.ok ? reply.json.message : reply.json.error ?? 'No se pudo buscar.');
+      again.disabled = false;
+      if (reply.ok) setTimeout(() => refresh({ force: true }), 3000);
+    });
+    blocks.push(optionBlock('Buscar de nuevo', 'Le pide a Radarr o Sonarr que busquen otra vez en tus fuentes.', again));
+  }
+
+  if (options.includes('profile')) {
+    const picker = h('div', { class: 'profile-pick', role: 'radiogroup', 'aria-label': 'Perfil' });
+    const go = button('Pedir con este perfil', null, 'primary');
+    let chosen = null;
+    let list = [];
+    const paint = () => {
+      picker.replaceChildren(
+        ...list.map((profile) => {
+          const on = profile.key === chosen;
+          return h('button', { type: 'button', role: 'radio', class: `pick${on ? ' on' : ''}`, 'aria-checked': String(on), on: { click: () => { chosen = profile.key; paint(); } } }, h('span', { class: 'radio-dot', 'aria-hidden': 'true' }), h('span', { class: 'pick-text' }, h('strong', { text: profile.name }), h('small', { text: profile.hint })));
+        }),
+      );
+      go.disabled = !chosen;
+    };
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      const reply = item.localId && item.canChangeProfile
+        ? await sendOrderAction(`/api/orders/${encodeURIComponent(item.localId)}/profile`, { profile: chosen })
+        : await sendOrderAction('/api/orders', { type: item.reorderRef.type, id: item.reorderRef.id, profile: chosen, ...(item.kind === 'tv' && item.seasons?.length ? { seasons: item.seasons } : {}) });
+      if (reply.ok) {
+        notify(item.canChangeProfile ? 'Cambiado. Ya lo está buscando de nuevo.' : orderResultMessage(reply.status, reply.json).text, 'ok');
+        dialog.close();
+        refresh({ force: true });
+      } else {
+        show(false, orderResultMessage(reply.status, reply.json).text);
+        go.disabled = false;
+      }
+    });
+    blocks.push(optionBlock('Pedir con otro perfil', item.canChangeProfile ? 'Cambia cómo la querés y busca de nuevo. Solo si todavía no bajó nada.' : 'Lo vuelve a pedir con el perfil que elijas.', picker, go));
+    go.disabled = true;
+    loadOrderProfiles().then((profiles) => {
+      list = (profiles?.[item.kind === 'tv' ? 'tv' : 'movie']?.profiles ?? []).filter((profile) => profile.name !== item.profile);
+      chosen = list[0]?.key ?? null;
+      paint();
+    });
+  }
+
+  if (options.includes('import')) {
+    blocks.push(optionBlock('Importar a mano', 'Se bajó pero no se pudo pasar a la biblioteca. Solo desde la app de la PC.', button('Importar a mano…', () => { dialog.close(); openImportDialog({ ...item.importItem, title: item.title }); })));
+  }
+
+  if (options.includes('cancel-local')) {
+    const cancel = button('Cancelar el pedido', async () => {
+      cancel.disabled = true;
+      const reply = await sendOrderAction(`/api/orders/${encodeURIComponent(item.localId)}/cancel`, {});
+      if (reply.ok) {
+        notify('Pedido cancelado', 'ok');
+        dialog.close();
+        refresh({ force: true });
+      } else {
+        show(false, reply.json.error ?? 'No se pudo cancelar.');
+        cancel.disabled = false;
+      }
+    }, 'danger-outline');
+    blocks.push(optionBlock('Cancelar', 'Lo saca de la lista. No se borra ningún archivo.', cancel));
+  } else if (options.includes('cancel')) {
+    blocks.push(optionBlock('Cancelar', 'Pide la contraseña de administrador y solo borra lo que llegó por un pedido.', button('Cancelar el pedido…', () => { dialog.close(); openDeleteDialog(item.cancelId, item.title, 'Cancelar'); }, 'danger-outline')));
+  }
+  if (!options.length) blocks.push(h('p', { class: 'muted', text: 'Por ahora no hay nada para hacer desde acá.' }));
+  dialog.setBody(...blocks, result);
+  dialog.setActions(button('Cerrar', () => dialog.close()));
+}
+
+/** Cancelar un pedido que todavía espera en la app: sin contraseña, no borra ningún archivo. */
+async function cancelLocalOrder(id, title) {
+  const sure = await confirmDialog({ title: `¿Cancelar ${title}?`, text: 'Todavía no se mandó a Radarr ni a Sonarr. No se borra ningún archivo.', confirmLabel: 'Sí, cancelar', danger: true, cancelLabel: 'No, dejarlo' });
+  if (!sure) return;
+  const reply = await sendOrderAction(`/api/orders/${encodeURIComponent(id)}/cancel`, {});
+  notify(reply.ok ? 'Pedido cancelado' : reply.json.error ?? 'No se pudo cancelar', reply.ok ? 'ok' : 'bad');
+  refresh({ force: true });
+}

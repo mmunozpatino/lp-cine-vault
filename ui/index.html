@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <!-- Sin código ni estilos dentro de la página: todo viene de archivos propios. connect-src admite cualquier http: porque la
          dirección de la PC cambia con su IP; 'self' es para build-info.json y changelog.json, que viajan con la app (en Windows,
-         app://, que http: no cubre). De afuera solo se cargan las miniaturas de TMDB; sin ellas se dibuja un marcador. -->
+         app://, que http: no cubre). De afuera solo se cargan las miniaturas de TMDB y de TVDB; sin ellas se dibuja un marcador. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' http:; img-src 'self' https://image.tmdb.org data:; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' http:; img-src 'self' https://image.tmdb.org https://artworks.thetvdb.com data:; base-uri 'none'; form-action 'none'"
     />
     <meta name="color-scheme" content="dark" />
     <title>LP Cine Vault</title>
@@ -36,6 +36,7 @@
     <script src="update.js"></script>
     <script src="tools.js"></script>
     <script src="view-home.js"></script>
+    <script src="view-pedir.js"></script>
     <script src="view-orders.js"></script>
     <script src="view-settings.js"></script>
     <script src="view-advanced.js"></script>
