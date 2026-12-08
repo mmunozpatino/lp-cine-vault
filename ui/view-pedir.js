@@ -96,6 +96,9 @@ function buildPedir() {
   const overview = h('p', { class: 'pedir-overview' });
   const seasonsList = h('div', { class: 'pedir-seasons' });
   const seasonsBox = h('fieldset', { class: 'pedir-fieldset' }, h('legend', { text: 'Temporadas' }), seasonsList);
+  const how = h('h3', { class: 'pedir-how', text: 'Cómo la querés' });
+  // On the phone the panel covers the list: it opens when one is tapped, and closes.
+  const close = h('button', { type: 'button', class: 'icon-btn pedir-close', 'aria-label': 'Cerrar', on: { click: () => { pedir.selected = null; updatePedir(); } } }, icon('close', 18));
   const profileList = h('div', { class: 'pedir-profiles', role: 'radiogroup', 'aria-label': 'Cómo la querés' });
   const profileNote = h('p', { class: 'muted small-text' });
   const order = h('button', { type: 'button', class: 'btn primary pedir-order', on: { click: () => orderSelected() } }, h('span', { class: 'btn-label', text: 'Pedir' }));
@@ -105,18 +108,19 @@ function buildPedir() {
   const panel = h(
     'section',
     { class: 'pedir-panel', 'aria-labelledby': 'pedir-title', hidden: true },
+    close,
     h('div', { class: 'title-inline' }, title, meta),
     h('div', {}, chip),
     overview,
     seasonsBox,
-    h('h3', { class: 'pedir-how', text: 'Cómo la querés' }),
+    how,
     profileList,
     profileNote,
     order,
     result,
   );
 
-  pedirNodes = { input, typeButtons, stateText, stateActions, stateBox, list, panel, title, meta, chip, overview, seasonsBox, seasonsList, profileList, profileNote, order, result, resultText, resultLink };
+  pedirNodes = { input, typeButtons, stateText, stateActions, stateBox, list, panel, title, meta, chip, overview, seasonsBox, seasonsList, how, profileList, profileNote, order, result, resultText, resultLink };
   return h(
     'div',
     { class: 'view-inner pedir' },
@@ -157,7 +161,7 @@ async function runPedirSearch({ keepText = false } = {}) {
     pedir.results = reply.json.results ?? [];
     pedir.warnings = reply.json.warnings ?? [];
     if (!pedir.results.some((result) => pedirKey(result) === pedir.selected)) pedir.selected = null;
-    if (!pedir.selected && pedir.results.length) selectPedir(pedirKey(pedir.results[0]), { silent: true });
+    if (!isMobile && !pedir.selected && pedir.results.length) selectPedir(pedirKey(pedir.results[0]), { silent: true });
   } else {
     pedir.state = 'error';
     pedir.results = [];
@@ -328,6 +332,7 @@ function updatePedir() {
 
   const profiles = choices?.profiles ?? [];
   setHidden(n.profileList, !orderable);
+  setHidden(n.how, !orderable);
   syncList(n.profileList, orderable ? profiles : [], (item) => item.key, (item) => {
     const name = h('strong');
     const hint = h('small');
