@@ -63,6 +63,17 @@ function isValidPort(value) {
   return Number.isInteger(value) && value >= MIN_PORT && value <= MAX_PORT;
 }
 
+/** The ports the installer of this app chose (setup.json of its data folder), or null if it did not build this server. */
+function readOwnPorts(dir) {
+  try {
+    const setup = JSON.parse(fs.readFileSync(path.join(dir, 'setup.json'), 'utf8').replace(/^﻿/, ''));
+    if (!setup || setup.state !== 'done' || setup.mode !== 'install') return null;
+    return setup.ports && typeof setup.ports === 'object' && !Array.isArray(setup.ports) ? setup.ports : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Every program's port from a config object (or null): the chosen one if valid, the usual one otherwise. */
 function resolvePorts(config) {
   const chosen = config && typeof config.ports === 'object' && config.ports !== null && !Array.isArray(config.ports) ? config.ports : {};
@@ -75,19 +86,21 @@ function resolvePorts(config) {
  * Reads the ports when asked, at most once every `everyMs`, so a change in the file shows up without restarting
  * while a status (which asks dozens of times) reads the file only once.
  */
-function createPortReader({ home, everyMs = 5000, now = Date.now } = {}) {
+function createPortReader({ home, everyMs = 5000, now = Date.now, ownDir = null } = {}) {
   let cache = null;
   let cachedAt = -Infinity;
   return function currentPorts() {
     if (!cache || now() - cachedAt >= everyMs) {
-      cache = resolvePorts(readBotConfig(home === undefined ? {} : { home }));
+      const shared = readBotConfig(home === undefined ? {} : { home });
+      const mine = ownDir ? readOwnPorts(typeof ownDir === 'function' ? ownDir() : ownDir) : null;
+      cache = resolvePorts(mine ? { ...shared, ports: { ...(shared && shared.ports), ...mine } } : shared);
       cachedAt = now();
     }
     return cache;
   };
 }
 
-const currentPorts = createPortReader();
+const currentPorts = createPortReader({ ownDir: () => require('./paths.cjs').dataDir() });
 
 module.exports = {
   DEFAULT_PORTS,

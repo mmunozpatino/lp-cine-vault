@@ -20,14 +20,25 @@ export function pickShared(config) {
 }
 
 /** The shared part of the other config as it is now, or {} if there is none or it cannot be read. */
-export function readSharedConfig({ home, read = (file) => readFileSync(file, 'utf8'), find = ports.findBotConfig } = {}) {
+export function readSharedConfig({ home, read = (file) => readFileSync(file, 'utf8'), find = ports.findBotConfig, own = null } = {}) {
+  let shared = {};
   try {
     const file = find(home === undefined ? {} : { home });
-    if (!file) return {};
-    return pickShared(JSON.parse(read(file).replace(/^\uFEFF/, '')));
+    if (file) shared = pickShared(JSON.parse(read(file).replace(/^﻿/, '')));
   } catch {
-    return {};
+    shared = {};
   }
+  // What the first-run setup of this app wrote has priority (own() returns {} for a server it did not build).
+  let mine = {};
+  try {
+    mine = own ? pickShared(own()) : {};
+  } catch {
+    mine = {};
+  }
+  const merged = { ...shared, ...mine };
+  if (shared.ports || mine.ports) merged.ports = { ...shared.ports, ...mine.ports };
+  if (shared.library || mine.library) merged.library = { ...shared.library, ...mine.library };
+  return merged;
 }
 
 /** The same, read again at most every `everyMs` (a status asks dozens of times). */

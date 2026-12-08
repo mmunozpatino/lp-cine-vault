@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { librarySettings } from './bot/agent/library.js';
 import { createSharedConfigReader } from './bot/shared-config.js';
+import { readOwnConfig } from './own-config.js';
 import { createControl, KEY_IDS, readControlState } from './control.js';
 import { createOrders } from './orders.js';
 import { createArrClient, createProfiles, createSearch } from './orders-search.js';
@@ -1939,7 +1940,16 @@ export function createDownloadControl(config) {
 //   como importados de una descarga; lo importado de la biblioteca nunca tiene ese registro. La serie entera, solo si todos
 //   sus archivos entraron así.
 
-export const REQUEST_ROOTS = { movie: 'F:\\Movies\\_inbox', tv: 'F:\\Series' };
+// Requests land in F:\\Movies\\_inbox and F:\\Series on the original server. On one built by this app's installer, the folders
+// the person chose (setup.json) are used instead, read each time because the installer may finish while the app runs.
+export const REQUEST_ROOTS = {
+  get movie() {
+    return readOwnConfig(DATA_DIR).folders?.movies ?? 'F:\\Movies\\_inbox';
+  },
+  get tv() {
+    return readOwnConfig(DATA_DIR).folders?.series ?? 'F:\\Series';
+  },
+};
 const CONFIRM_MS = 3 * 60 * 1000;
 // The bot's config: ~/.cine-vault/config.json, or the old ~/.pelis-bot/config.json if the new one does not exist yet.
 // Looked up on every read, so the move shows up without restarting. Null if there is none.
@@ -2437,7 +2447,12 @@ export function createImporter(config, { fetchImpl = fetch } = {}) {
 // Never inside the library (F:\Movies, F:\Series, or a root folder of Radarr or Sonarr), never a remote, network or
 // mapped path: those are explained and nothing is touched.
 
-const LIBRARY_ROOTS = ['F:\\Movies', 'F:\\Series'];
+const LIBRARY_ROOTS = {
+  *[Symbol.iterator]() {
+    const own = readOwnConfig(DATA_DIR).folders;
+    yield* own ? [own.movies, own.series] : ['F:\\Movies', 'F:\\Series'];
+  },
+};
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const WELL_KNOWN_ACCOUNTS = new Map([
   ['nt authority\\localservice', '*S-1-5-19'],
@@ -3837,7 +3852,7 @@ export async function readProgramKey(config, id) {
 /** Search and profile choices for ordering from the app, wired to the real Radarr and Sonarr (read only). */
 export function createDefaultOrdering({ features, log }) {
   const arr = createArrClient({ config: DEFAULT_CONFIG, readKey: (id) => readProgramKey(DEFAULT_CONFIG, id) });
-  const sharedConfig = createSharedConfigReader();
+  const sharedConfig = createSharedConfigReader({ own: () => readOwnConfig(DATA_DIR) });
   const library = () => librarySettings({ library: sharedConfig().library });
   let orders = null;
   const search = createSearch({ arr, features, localStatus: (type, id) => orders?.localStatus(type, id) ?? null });

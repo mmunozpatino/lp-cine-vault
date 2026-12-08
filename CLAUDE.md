@@ -291,3 +291,40 @@ el servicio (`stopBackend`) y corre el instalador con `--updated /S --force-run`
 `lp-media-center` sigue instalada en el servidor real hasta la mudanza (etapa 6). Para no pisarla, esta app usa otro
 identificador (`ar.lp.cinevault`), otra carpeta y otro puerto que el 8787. La app anterior no se actualiza sola a esta:
 la primera vez se instala a mano.
+
+## Instalador único: el motor (`backend/setup/`)
+
+El motor del asistente de instalación (etapa 4). Corre con `node backend/setup/cli.js <comando>` (Electron lo lanza con
+`ELECTRON_RUN_AS_NODE=1`), un comando por vez: `inspect`, `check-folders`, `check-telegram`, `install`, `adopt`,
+`uninstall-plan` y `uninstall`. El pedido llega como UN JSON por stdin (claves y contraseñas solo viajan ahí) y la salida son
+líneas JSON: pasos, `{"type":"admin"}` justo antes del aviso de Windows y una única línea `result` al final. Código de salida
+0 si salió bien, 1 si no. El contrato está en `diseno-cine-vault/contrato-instalador.md`. Solo Windows, sin dependencias.
+
+- **Todo lo que toca la PC entra por un solo objeto `deps`** (`deps.js` lo arma de verdad; `test/setup-fakes.js` da los falsos).
+  Los tests nunca instalan, paran ni borran nada real.
+- **Programas** (`programs.js`, `recipes.js`): Jellyfin, Radarr, Sonarr, Prowlarr, qBittorrent y Bazarr; Tailscale solo con
+  `tailscale: true`. Sin Seerr ni Git. Descarga directa oficial con versión, URL, tamaño y SHA-256 fijos (se verifica al bajar y
+  otra vez dentro del script con administrador), 3 intentos, instaladores silenciosos. Para actualizar uno se cambian
+  versión, URL, tamaño y hash juntos. Un programa que ya estaba en la PC nunca se toca ni entra en `installedByUs`.
+- **Un solo script con administrador** (`elevated.js`): instala, deja los servicios en Automático y prendidos, estrecha las
+  reglas de firewall de los instaladores a la red local, da permisos a las cuentas de servicio solo en las carpetas pedidas y
+  abre 8797 y 8096 solo a `LocalSubnet` (más `100.64.0.0/10` con Tailscale), con reglas `LP Cine Vault - …`. Solo rutas
+  literales, nunca `%APPDATA%`. Si se rechaza el aviso: error `admin-denied`, se puede reintentar.
+- **Repetible:** `setup.json` (`state`, `mode`, `installedByUs`, `folders`, `ports`) se guarda ANTES de instalar. En una corrida
+  instalada por el motor `mode` es `install`; `adopt` escribe `existing`. Lo bajado y verificado no se baja de nuevo.
+- **Cuentas:** Jellyfin y la app con el usuario y la clave elegidos; Radarr, Sonarr, Prowlarr, Bazarr y qBittorrent con datos al
+  azar en `<datos>\programs.json` (solo ese usuario de Windows, `icacls`). Los programas escuchan solo en 127.0.0.1.
+- **Conectar** (`connect.js`): carpetas raíz, cliente qBittorrent, nombres para Jellyfin, `fullSync` de Prowlarr, Bazarr y las
+  bibliotecas de Jellyfin. **Nunca agrega indexadores** y nunca mueve, renombra ni borra nada de las carpetas elegidas (solo crea
+  las que faltan).
+- **Calidad** (`quality.js`): "1080 and up", "1080 Latino" (formato "Audio latino", `minFormatScore` 1000: se sube, **nunca se
+  baja**), "1080 Subtitulado", "1080 Cualquiera"; tope de 15 GB por película y 4 GB por capítulo de 45 minutos. Los perfiles 4K
+  no se crean todavía: la app los ofrecería apenas existan.
+- **Desinstalar** (`uninstall.js`): solo lo de `installedByUs`, aunque el pedido diga otra cosa. Si algo a borrar es, contiene
+  o está dentro de películas, series o descargas, o es un disco entero, no corre nada. Sin seguir enlaces ni junctions. Con
+  `wipeSettings` borra la configuración de esos programas y `<datos>`. Después mira la PC de nuevo y no se fía del script.
+  Las funciones de PowerShell llevan nombres largos (`Invoke-ServerUninstaller`, nunca `Uninstall`).
+- **Lo que lee la app de un servidor armado por el motor** (`backend/own-config.js`): `setup.json` (carpetas y puertos) y
+  `programs.json` (clave de qBittorrent) pasan por delante de `.cine-vault\config.json`, pero solo con `state: done` y
+  `mode: install`. Con `adopt` o sin `setup.json` todo sigue como antes (`F:\Movies\_inbox`, `F:\Series`).
+- **Tests:** `test/setup-*.test.js`. La prueba real (instalar de verdad) solo se hace en Windows Sandbox u otra PC, nunca acá.

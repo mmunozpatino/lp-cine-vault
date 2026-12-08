@@ -279,6 +279,40 @@ export function createBot({ dataDir: givenDir, log: givenLog, fetchImpl = (...ar
       return validate({ token, tmdbKey });
     },
 
+    /** For the first-run setup engine: checks a token alone (with a TMDB key too, if it is given). Saves nothing. */
+    checkToken: async (body = {}) => {
+      const token = textField(body.token);
+      const tmdbKey = textField(body.tmdbKey);
+      if (!token) return bad(400, 'Falta el token del bot.', 'missing');
+      return validate({ token, ...(tmdbKey ? { tmdbKey } : {}) });
+    },
+
+    /**
+     * For the first-run setup engine (no service running): validates and saves { token, tmdbKey? }. With the TMDB key the bot is
+     * saved turned on; without it, saved and off (it needs both), and the answer says so.
+     */
+    saveForSetup: (body = {}) =>
+      serial(async () => {
+        if (!dataDir) return bad(503, 'No hay carpeta de datos.', 'starting');
+        const config = read();
+        const token = textField(body.token);
+        const tmdbKey = textField(body.tmdbKey);
+        const nextToken = token || config.telegramToken;
+        const nextTmdb = tmdbKey || config.tmdbKey;
+        if (!nextToken) return bad(400, 'Falta el token del bot.', 'missing');
+        const checked = await validate({ ...(token ? { token } : {}), ...(tmdbKey ? { tmdbKey } : {}) });
+        if (checked[0] !== 200) return checked;
+        write({
+          ...config,
+          enabled: Boolean(nextTmdb),
+          telegramToken: nextToken,
+          tmdbKey: nextTmdb,
+          mailboxKey: config.mailboxKey || randomBytes(24).toString('hex'),
+          botName: token ? checked[1].botName : config.botName,
+        });
+        return [200, { ok: true, enabled: Boolean(nextTmdb), botName: read().botName }];
+      }),
+
     /** POST /api/bot/save { token?, tmdbKey? }: validates again, saves and turns the bot on. */
     save: (body = {}) =>
       serial(async () => {
