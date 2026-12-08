@@ -6,7 +6,7 @@
 //   - Como programa: `LP_CINE_VAULT_TEST=1 LP_CINE_VAULT_ENGINE=<este archivo> LP_CINE_VAULT_FAKE=<escenario> electron . --setup`
 //     (con LP_CINE_VAULT_DATA temporal). Lee el pedido por stdin y escribe las líneas por stdout, como el motor de verdad.
 //
-// Escenarios: ok, download-error (falla la primera vez y anda al reintentar), admin-denied, existing, partial, resume, blocker,
+// Escenarios: ok, download-error (falla la primera vez y anda al reintentar), admin-denied, existing, partial, resume, blocker, appcontrol,
 // uninstall-fail. No toca el disco, la red ni ningún programa.
 
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const FAKE_SCENARIOS = ['ok', 'download-error', 'admin-denied', 'existing', 'partial', 'resume', 'blocker', 'uninstall-fail'];
+export const FAKE_SCENARIOS = ['ok', 'download-error', 'admin-denied', 'existing', 'partial', 'resume', 'blocker', 'appcontrol', 'uninstall-fail'];
 
 const PROGRAMS = [
   ['jellyfin', 'Jellyfin'],
@@ -46,6 +46,7 @@ function inspectData(scenario) {
     freeGb: scenario === 'blocker' ? 2 : 420,
     defaults: { movies: 'D:\\Peliculas', series: 'D:\\Series', downloads: 'D:\\Descargas' },
     resume: scenario === 'resume',
+    appControl: scenario === 'appcontrol',
   };
 }
 

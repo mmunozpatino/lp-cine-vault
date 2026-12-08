@@ -78,6 +78,9 @@ describe('bienvenida', () => {
     assert.equal(welcomeNotice({ mode: 'existing', programs, blockers: ['Sin espacio'] }).kind, 'blockers');
     assert.equal(welcomeNotice({ mode: 'new', resume: true, blockers: [] }).resume, true);
     assert.equal(welcomeNotice(null).kind, 'new');
+    assert.equal(welcomeNotice(null).appControl, false);
+    assert.equal(welcomeNotice({ mode: 'new', appControl: true }).appControl, true);
+    assert.equal(welcomeNotice({ mode: 'existing', appControl: true }).appControl, false);
   });
 
   it('las licencias son de los programas que faltan; sin lista del motor, los de siempre', () => {
@@ -163,6 +166,9 @@ describe('la instalación', () => {
     assert.match(whatToDo({ code: 'admin-denied' }), /permiso/);
     assert.match(whatToDo({ code: 'no-space' }), /espacio/);
     assert.match(whatToDo({ code: 'algo-raro' }), /Reintentar/);
+    assert.match(whatToDo({ code: 'install-failed', step: 'install' }, { appControl: true }), /Control inteligente/);
+    assert.doesNotMatch(whatToDo({ code: 'install-failed', step: 'install' }), /Control inteligente/);
+    assert.match(whatToDo({ code: 'admin-denied', step: 'install' }, { appControl: true }), /permiso/);
     for (const code of ['download-failed', 'admin-denied', 'no-space', 'x']) assert.match(whatToDo({ code }), /no se pierde/);
   });
 });

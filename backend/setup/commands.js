@@ -17,7 +17,9 @@ const scanOf = async (d, setup) => scan({ platform: d.platform, read: d.readFile
 
 async function inspect(_input, d) {
   const setup = await readSetup(d.dataDir);
-  return inspectData(await scanOf(d, setup), { setup });
+  // Only a warning: not being able to read it never stops the wizard.
+  const appControl = await Promise.resolve(d.platform.smartAppControl?.()).catch(() => false);
+  return { ...inspectData(await scanOf(d, setup), { setup }), appControl: appControl === true };
 }
 
 async function checkFoldersCommand(input, d) {

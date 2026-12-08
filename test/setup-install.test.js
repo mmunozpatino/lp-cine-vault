@@ -11,6 +11,7 @@ import { REQUIRED_IDS } from '../backend/setup/programs.js';
 import { readSetup } from '../backend/setup/state.js';
 import { checkTelegram, saveTelegram } from '../backend/setup/telegram.js';
 import { elevatedSpawn, fakeDeps, fakePlatform } from './setup-fakes.js';
+import { createWindowsPlatform } from '../backend/setup/windows.js';
 
 const FOLDERS = { movies: 'D:\\Media\\Peliculas', series: 'D:\\Media\\Series', downloads: 'D:\\Media\\Descargas' };
 const PASSWORD = 'una-clave-inventada-77';
@@ -92,6 +93,22 @@ test('inspect on an empty PC proposes folders on the disk with room and starts n
     assert.equal(await readSetup(s.deps.dataDir), null);
   } finally {
     await s.cleanup();
+  }
+});
+
+test('inspect says when Smart App Control is blocking, and not being able to read it is no problem', async () => {
+  for (const [read, expected] of [[async () => true, true], [async () => false, false], [async () => { throw new Error('no'); }, false]]) {
+    const s = await scene();
+    try {
+      s.deps.platform.smartAppControl = read;
+      assert.equal(await runCommand('inspect', {}, s.deps, s.write), 0);
+      assert.equal(s.lines.at(-1).data.appControl, expected);
+    } finally {
+      await s.cleanup();
+    }
+  }
+  for (const [value, expected] of [['1', true], ['0', false], ['2', false], ['', false]]) {
+    assert.equal(await createWindowsPlatform({ run: async () => `${value}` }).smartAppControl(), expected);
   }
 });
 

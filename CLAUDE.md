@@ -353,7 +353,7 @@ asistente. Contrato con el motor: `diseno-cine-vault/contrato-instalador.md`. La
   La carpeta se elige con `dialog.showOpenDialog`. "Copiar el detalle" usa el portapapeles de la app.
 - **Asistente:** 800 x 600 (mínimo igual), siete pasos del diseño, con scroll si no entra. Contraseña lleva el usuario (por defecto
   `admin`, sirve también para Jellyfin en la tele). Bienvenida: avisos (`blockers` frenan "Empezar"), `existing` ofrece "Usar el
-  servidor que ya está" (solo usuario y contraseña, comando `adopt`), `partial` explica que se usa lo que ya está, `resume` dice
+  servidor que ya está" (solo usuario y contraseña, comando `adopt`), `partial` explica que se usa lo que ya está, `appControl` avisa sin frenar (Control inteligente de aplicaciones; bloquea también el instalador sin firma), `resume` dice
   "Retomar". La X pregunta si falta terminar; con la instalación andando, "Cortar" mata el motor (todo es repetible). El aviso `admin`
   del motor muestra "Windows te va a pedir permiso". Errores: título y texto del motor, "Qué hacer" según el código, paso marcado,
   Reintentar y Copiar el detalle. Muestra su versión y, en Bienvenida, busca una más nueva (sin internet o sin versiones, no dice nada):
@@ -379,7 +379,7 @@ asistente. Contrato con el motor: `diseno-cine-vault/contrato-instalador.md`. La
   comprobación, "Actualizar ahora" con avance, novedades de la última versión, "Ver versiones anteriores en GitHub"). La bandeja
   muestra "Versión x" y "Buscar actualizaciones" (abre Ajustes y hace lo mismo que el botón).
 - **Probar sin tocar el servidor:** `npm run preview` sirve `/setup/?scenario=<ok|download-error|admin-denied|existing|partial|resume|
-  blocker>` y `/setup/uninstall.html?scenario=<ok|existing|uninstall-fail>` (`&update=1` ofrece una versión nueva) con el motor simulado
+  blocker|appcontrol>` y `/setup/uninstall.html?scenario=<ok|existing|uninstall-fail>` (`&update=1` ofrece una versión nueva) con el motor simulado
   `scripts/fake-engine.mjs` (también sirve como motor de mentira: `LP_CINE_VAULT_TEST=1 LP_CINE_VAULT_ENGINE=<ruta> LP_CINE_VAULT_FAKE=<escenario>
   LP_CINE_VAULT_DATA=<temporal> LP_CINE_VAULT_PORT=<otro> electron . --setup`). **Nunca** correr el instalador ni el desinstalador
   generados, ni la app empaquetada, sin `LP_CINE_VAULT_DATA` temporal: esta PC es el servidor real. Tests: `test/setup-launch.test.js`,

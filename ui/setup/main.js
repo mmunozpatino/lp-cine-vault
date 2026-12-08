@@ -138,6 +138,17 @@ function renderWelcome() {
         h('div', { class: 'card warn' }, h('strong', { text: 'Ya hay algunos programas instalados' }), h('span', { class: 'soft small', text: `${info.found.length ? `${joinNames(info.found)}. ` : ''}Lo que ya está se usa sin cambiarlo: solo se instala lo que falta.` })),
       );
     }
+    if (info.appControl) {
+      children.push(
+        h(
+          'div',
+          { class: 'card warn' },
+          h('strong', { text: 'Windows puede bloquear la instalación' }),
+          h('span', { class: 'soft small', text: 'Esta PC tiene activado el Control inteligente de aplicaciones, que frena programas sin firma, como varios de los que usa LP Cine Vault. Podés probar igual: si bloquea alguno, te avisamos.' }),
+          h('span', { class: 'soft small', text: 'Está en Seguridad de Windows, en Control de aplicaciones y navegador. Desactivarlo le saca una protección a toda la PC y puede que después no se pueda volver a activar: si tenés dudas, mejor instalá en otra.' }),
+        ),
+      );
+    }
     if (info.resume) {
       children.push(h('div', { class: 'card warn' }, h('strong', { text: 'Quedó una instalación a medio hacer' }), h('span', { class: 'soft small', text: 'Tocá Retomar para seguir. Lo que ya se hizo no se repite.' })));
     }
@@ -399,7 +410,7 @@ function renderError() {
   const error = state.lastError;
   setText(refs.head.refs.title, error.title);
   setText(refs.head.refs.lead, error.text);
-  setText(refs.todo, whatToDo(error));
+  setText(refs.todo, whatToDo(error, { appControl: state.inspect?.appControl === true }));
   refs.steps.update(state.steps, state.rows);
 }
 

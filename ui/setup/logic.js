@@ -115,8 +115,11 @@ function stepStatusLabel(stepId, status) {
 }
 
 /** "Qué hacer" ante un error, según su código. Lo que ya se hizo no se pierde. */
-function whatToDo(error) {
+function whatToDo(error, { appControl = false } = {}) {
   const code = String(error?.code ?? '');
+  if (appControl && error?.step === 'install' && !/admin|denied/i.test(code)) {
+    return 'El Control inteligente de aplicaciones de Windows está activado y puede ser lo que frenó la instalación. Lo que ya se hizo no se pierde. Podés tocar Reintentar o instalar en otra PC.';
+  }
   if (/download|network|internet|offline|timeout/i.test(code)) {
     return 'Fijate que la PC tenga internet y tocá Reintentar. Lo que ya se hizo no se pierde.';
   }
@@ -141,6 +144,8 @@ function welcomeNotice(inspect) {
     // Retomando, lo instalado es nuestro: no se anuncia como si ya hubiera estado.
     kind: blockers.length ? 'blockers' : inspect?.resume === true ? 'new' : inspect?.mode === 'existing' ? 'existing' : inspect?.mode === 'partial' ? 'partial' : 'new',
     resume: inspect?.resume === true,
+    // Usar el servidor que ya está no instala programas: ahí no hace falta avisar.
+    appControl: inspect?.appControl === true && inspect?.mode !== 'existing',
     found,
   };
 }

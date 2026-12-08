@@ -129,6 +129,12 @@ export function createWindowsPlatform({ run = powershell, readFile, spawn = node
       return asList(JSON.parse(out || 'null')).map((r) => ({ name: r.name, remote: asList(r.remote).map(String), port: asList(r.port).map(String) }));
     },
 
+    /** Whether Windows' Smart App Control is on and blocking (1; 0 is off and 2 only evaluates). Read only: it is never changed. */
+    async smartAppControl() {
+      const out = await run("(Get-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy' -Name VerifiedAndReputablePolicyState -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState");
+      return out.trim() === '1';
+    },
+
     /** Whether a program is open, by its .exe name (read only). */
     async processRunning(image) {
       const out = await run('[bool](Get-Process -Name $env:SETUP_IMAGE -ErrorAction SilentlyContinue)', { SETUP_IMAGE: image.replace(/\.exe$/i, '') });
