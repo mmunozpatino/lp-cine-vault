@@ -109,7 +109,7 @@ async function main() {
   const service = createService({ registry, version: readVersion() });
   const bot = createBot();
   const ordering = createDefaultOrdering({ features: createFeatures().read, log });
-  for (const module of createModules({ createServer: () => createDefaultServer({ service, bot: bot.control, ordering }), host: LISTEN.host, port: LISTEN.port, bot, orders: ordering.orders })) registry.add(module);
+  for (const module of createModules({ createServer: () => createDefaultServer({ service, bot: bot.control, ordering, log: (message) => log.info(message) }), host: LISTEN.host, port: LISTEN.port, bot, orders: ordering.orders })) registry.add(module);
 
   let closing = null;
   const shutdown = (code = 0) => {

@@ -19,6 +19,7 @@ import { createSharedConfigReader } from './bot/shared-config.js';
 import { createControl, KEY_IDS, readControlState } from './control.js';
 import { createOrders } from './orders.js';
 import { createArrClient, createProfiles, createSearch } from './orders-search.js';
+import { createProwlarrClient, createSources } from './sources.js';
 import { createServerInfo } from './server-info.js';
 import paths from './paths.cjs';
 import ports from './ports.cjs';
@@ -142,6 +143,8 @@ export const FUNCTIONS = {
   requests: { needs: ['seerr', 'radarr', 'sonarr', 'bot'] },
   // Search and order from the app itself (Radarr and Sonarr do the searching). On unless the user turned it off.
   order: { needs: ['radarr', 'sonarr'] },
+  // Ver, probar, pausar, quitar y agregar las fuentes de Prowlarr desde la app. On unless the user turned it off.
+  sources: { needs: ['prowlarr'] },
   deleteRequests: { needs: ['radarr', 'sonarr'] },
   library: { needs: ['radarr', 'sonarr'] },
   jellyfin: { needs: ['jellyfin'] },
@@ -3428,6 +3431,7 @@ export function createApp(
     control = null,
     serverInfo = null,
     ordering = null,
+    sources = null,
   },
 ) {
   let inFlight = null;
@@ -3710,6 +3714,33 @@ export function createApp(
       return sendJson(res, 404, { error: 'No existe' });
     }
 
+    // Sources (Fuentes): Prowlarr's indexers. Reading follows /api/status (outside this PC, with a session). Everything that changes
+    // one needs the app's Origin (and a session from the phone), and does NOT depend on the "control" function: it has its own,
+    // "sources". Adding one that asks for an account is refused here when it does not come from this PC (see sources.js).
+    if (sources && (pathname === '/api/sources' || pathname.startsWith('/api/sources/'))) {
+      const isCatalog = pathname === '/api/sources/catalog';
+      if (req.method === 'GET' && (pathname === '/api/sources' || isCatalog)) {
+        if (functionOff('sources')) return sendJson(res, 403, FEATURE_OFF);
+        if (isCatalog) return sendJson(res, ...(await sources.catalog({ q: searchParams.get('q') ?? '', kind: searchParams.get('kind') ?? 'all', offset: searchParams.get('offset') ?? '' })));
+        return sendJson(res, ...(await sources.list()));
+      }
+      if (isCatalog) {
+        res.setHeader('Allow', 'GET');
+        return sendJson(res, 405, { error: 'Solo GET' });
+      }
+      if (!post) {
+        res.setHeader('Allow', 'GET, POST');
+        return sendJson(res, 405, { error: 'Método no permitido' });
+      }
+      if (origin === undefined) return sendJson(res, 403, { error: 'Origen no permitido' });
+      if (functionOff('sources')) return sendJson(res, 403, FEATURE_OFF);
+      if (pathname === '/api/sources') return sendJson(res, ...(await sources.add(await readJsonBody(req), { local: isLocal })));
+      // The other actions take nothing from the client but the id in the address.
+      const sourceAction = /^\/api\/sources\/(\d{1,9})\/(test|pause|resume|remove)$/.exec(pathname);
+      if (sourceAction) return sendJson(res, ...(await sources[sourceAction[2]](Number(sourceAction[1]))));
+      return sendJson(res, 404, { error: 'No existe' });
+    }
+
     // The background service: version, since when it runs, pid, memory and the state of each of its modules. Same
     // access as /api/status (from outside this PC, with a session). Read only; no keys.
     if (service && pathname === '/api/service') {
@@ -3833,10 +3864,22 @@ export function createDefaultOrdering({ features, log }) {
   return { arr, library, search, profiles, orders };
 }
 
+/** Prowlarr's sources for the Fuentes screen, wired to the real Prowlarr. Writes only through sources.js's whitelist. */
+export function createDefaultSources({ features, log = () => {} }) {
+  return createSources({
+    prowlarr: createProwlarrClient({ config: DEFAULT_CONFIG, readKey: (id) => readProgramKey(DEFAULT_CONFIG, id) }),
+    features,
+    log,
+    // Stopped on purpose ("Frenar todo"): nothing here wakes Prowlarr up or asks it anything.
+    isFrozen: () => Boolean(readControlState(path.join(DATA_DIR, 'control.json')).all),
+  });
+}
+
 /** The real backend with all its parts. backend/service.js starts it as one module of the background service. */
-export function createDefaultServer({ service = null, bot = null, ordering = null } = {}) {
+export function createDefaultServer({ service = null, bot = null, ordering = null, sources = null, log = () => {} } = {}) {
   const features = createFeatures();
   ordering ??= createDefaultOrdering({ features: features.read });
+  sources ??= createDefaultSources({ features: features.read, log });
   // Shared: a program that is being updated cannot be stopped or started at the same time, and the other way around.
   const busy = new Set();
   const updates = createUpdater(DEFAULT_CONFIG, { busy });
@@ -3869,5 +3912,6 @@ export function createDefaultServer({ service = null, bot = null, ordering = nul
     service,
     bot,
     ordering,
+    sources,
   });
 }
