@@ -288,7 +288,7 @@ el servicio (`stopBackend`) y corre el instalador con `--updated /S --force-run`
 
 ## Convivencia con la app anterior
 
-`lp-media-center` sigue instalada en el servidor real hasta la mudanza (etapa 6). Para no pisarla, esta app usa otro
+`lp-media-center` sigue instalada en el servidor real hasta la mudanza (etapa 7). Para no pisarla, esta app usa otro
 identificador (`ar.lp.cinevault`), otra carpeta y otro puerto que el 8787. La app anterior no se actualiza sola a esta:
 la primera vez se instala a mano.
 
