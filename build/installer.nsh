@@ -94,11 +94,13 @@ Var pid
   !insertmacro lpStopService uninit
 !macroend
 
-; Quita el inicio con Windows. Al actualizar no: la app nueva lo vuelve a registrar, pero no hay por qué sacarlo. Los accesos
+; Quita el inicio con Windows (Electron lo anota como "electron.app.<nombre>"). Al actualizar no: la app nueva lo vuelve a registrar, pero no hay por qué sacarlo. Los accesos
 ; directos del escritorio y del menú los quita el desinstalador de electron-builder.
 !macro customUnInstall
   ${ifNot} ${isUpdated}
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${PRODUCT_NAME}"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCT_NAME}"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.${PRODUCT_NAME}"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCT_NAME}"
   ${endIf}
 !macroend

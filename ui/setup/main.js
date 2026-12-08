@@ -241,6 +241,8 @@ async function nextFromFolders() {
       const fixed = result.data.folders?.[role];
       if (typeof fixed === 'string' && fixed) refs[role].refs.input.value = fixed;
     }
+    const warnings = folderWarnings(result.data?.problems);
+    if (warnings.length && !(await askDialog({ title: '¿Seguimos con estas carpetas?', text: warnings.join(' '), yes: 'Seguir igual', no: 'Cambiar carpetas' }))) return;
     show('password');
   }
 }

@@ -4,8 +4,8 @@ import { describe, it } from 'node:test';
 
 // Las páginas del asistente son scripts clásicos (sin paso de armado): se cargan como texto las reglas puras de ui/setup/logic.js.
 const read = (name) => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8');
-const logic = new Function(`${read('setup/logic.js')}; return { ADOPT_STEPS, INSTALL_STEPS, SETUP_NAV, applyStep, failStep, failedProgramText, folderProblems, freshSteps, isNewerVersion, jellyfinAddress, joinNames, navIndex, newerVersionOffer, passwordMatch, programsToInstall, progressSummary, stepStatusLabel, uninstallSummary, validatePassword, validateUser, versionLabel, welcomeNotice, whatToDo };`)();
-const { ADOPT_STEPS, INSTALL_STEPS, SETUP_NAV, applyStep, failStep, failedProgramText, folderProblems, freshSteps, jellyfinAddress, joinNames, navIndex, newerVersionOffer, passwordMatch, programsToInstall, progressSummary, stepStatusLabel, uninstallSummary, validatePassword, validateUser, versionLabel, welcomeNotice, whatToDo } = logic;
+const logic = new Function(`${read('setup/logic.js')}; return { ADOPT_STEPS, INSTALL_STEPS, SETUP_NAV, applyStep, failStep, failedProgramText, folderProblems, folderWarnings, freshSteps, isNewerVersion, jellyfinAddress, joinNames, navIndex, newerVersionOffer, passwordMatch, programsToInstall, progressSummary, stepStatusLabel, uninstallSummary, validatePassword, validateUser, versionLabel, welcomeNotice, whatToDo };`)();
+const { ADOPT_STEPS, INSTALL_STEPS, SETUP_NAV, applyStep, failStep, failedProgramText, folderProblems, folderWarnings, freshSteps, jellyfinAddress, joinNames, navIndex, newerVersionOffer, passwordMatch, programsToInstall, progressSummary, stepStatusLabel, uninstallSummary, validatePassword, validateUser, versionLabel, welcomeNotice, whatToDo } = logic;
 const { lastCheckText } = new Function(`${read('logic.js')}; return { lastCheckText };`)();
 
 describe('el diseño: pasos y textos', () => {
@@ -53,6 +53,18 @@ describe('carpetas', () => {
     ]);
     assert.deepEqual(result, { movies: 'No existe. Y no se puede escribir.', series: '', downloads: 'Está dentro de Películas.', general: 'Algo general.' });
     assert.deepEqual(folderProblems(undefined), { movies: '', series: '', downloads: '', general: '' });
+  });
+});
+
+describe('avisos de carpetas', () => {
+  it('una carpeta que se va a crear o con poco espacio no impide seguir', () => {
+    const problems = [
+      { role: 'movies', level: 'info', text: 'Todavía no existe: se crea al instalar.' },
+      { role: 'downloads', level: 'warn', text: 'Queda poco espacio.' },
+    ];
+    assert.deepEqual(folderProblems(problems), { movies: '', series: '', downloads: '', general: '' });
+    assert.deepEqual(folderWarnings(problems), ['Descargas: Queda poco espacio.']);
+    assert.equal(folderProblems([{ role: 'series', level: 'error', text: 'No se puede escribir.' }]).series, 'No se puede escribir.');
   });
 });
 

@@ -51,14 +51,22 @@ function passwordMatch(first, second) {
 }
 
 /** Un problema del motor por casilla: { movies: texto, … }. Lo que no es de una casilla conocida va a `general`. */
+// Solo lo que impide seguir: lo que no trae `level` cuenta como error. Los avisos (folderWarnings) no bloquean.
 function folderProblems(problems) {
   const result = { movies: '', series: '', downloads: '', general: '' };
   for (const problem of Array.isArray(problems) ? problems : []) {
+    if (problem?.level === 'info' || problem?.level === 'warn') continue;
     const role = Object.hasOwn(result, problem?.role) ? problem.role : 'general';
     const text = String(problem?.text ?? '').trim();
     if (text) result[role] = result[role] ? `${result[role]} ${text}` : text;
   }
   return result;
+}
+
+/** Los avisos del motor sobre las carpetas (poco espacio, disco de red…): se preguntan una vez, sin impedir seguir. */
+function folderWarnings(problems) {
+  const names = { movies: 'Películas', series: 'Series', downloads: 'Descargas' };
+  return (Array.isArray(problems) ? problems : []).filter((problem) => problem?.level === 'warn' && problem.text).map((problem) => `${names[problem.role] ? `${names[problem.role]}: ` : ''}${problem.text}`);
 }
 
 // --- Los pasos de la instalación ---
