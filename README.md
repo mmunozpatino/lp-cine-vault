@@ -14,8 +14,12 @@ En desarrollo: todavía no hay versiones para descargar.
 - **Bot de Telegram incluido:** el servicio puede atender un bot de Telegram para pedir películas y series, sin Cloudflare ni
   otro programa. Se configura con el token de @BotFather y una clave de TMDB (se configura en Ajustes → Telegram). Sin configurar queda en reposo. Con la PC apagada no contesta, pero Telegram guarda los
   mensajes 24 horas. Necesita Node 22 o más nuevo (`node:sqlite`; la app trae Node 24).
+- **Pedir desde la app**, en la PC y en el celular: se busca una película o serie (la búsqueda la hacen Radarr y Sonarr, sin clave extra), se elige
+  cómo la querés (1080 Latino, Subtitulado o Cualquiera, y 4K si el servidor tiene esos perfiles) y se pide. Si Radarr o Sonarr están apagados, el pedido
+  espera y se manda solo cuando vuelvan. Pedidos junta en un listado lo pedido desde la app, el celular, Telegram o Seerr, con su estado y "Ver opciones"
+  si algo falla.
 - **Pantallas nuevas:** Inicio (un semáforo que dice si todo anda, los pedidos en curso, lo que llegó a Jellyfin y, en la PC, el centro de
-  control para frenar y arrancar todo), Pedidos, Ajustes (calidad, carpetas, Telegram, subtítulos, celulares y versión) y Ajustes avanzados
+  control para frenar y arrancar todo), Pedir, Pedidos, Ajustes (calidad, carpetas, Telegram, subtítulos, celulares y versión) y Ajustes avanzados
   (una tarjeta por programa: frenar, prender, entrar a su admin, ver su clave). En la PC con barra lateral y en el celular con barra de abajo.
 
 ## Para desarrollar

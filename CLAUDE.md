@@ -62,7 +62,7 @@ Node 22 o más nuevo. Desde la carpeta del repo (rutas siempre entre comillas: l
 
 **Identidad (convive con la app anterior sin tocarla):** paquete `lp-cine-vault`, `productName` y `.exe` "LP Cine Vault", appId
 `ar.lp.cinevault`, puerto **8797** (la anterior usa 8787), origen `app://lp-cine-vault`, datos en `%USERPROFILE%\.lp-cine-vault`
-(`auth.json`, `features.json`, `pausa.json`, `jellyfin.key`, `service.log`). Clave de firma local en `~/.lp-cine-vault-firma`.
+(`auth.json`, `features.json`, `orders.json`, `pausa.json`, `jellyfin.key`, `service.log`). Clave de firma local en `~/.lp-cine-vault-firma`.
 De `%USERPROFILE%\.cine-vault\config.json` (la configuración del otro bot, el instalado) solo se leen, sin escribir, `ports`, `library`,
 `monitor` y la clave de qBittorrent; **nunca** su token, personas, modo ni `mailboxKey`. Para pruebas, `LP_CINE_VAULT_DATA`,
 `LP_CINE_VAULT_PORT` y `LP_CINE_VAULT_HOST` cambian carpeta, puerto y dirección (la app instalada no los usa).
@@ -96,7 +96,7 @@ app (Electron, bandeja) --lanza--> supervisor.js --levanta/vigila--> service.js 
 - **Módulos (`backend/service-modules.js`):** cada uno es `{ name, start(context), stop(), critical? }`; se arrancan en orden y
   se frenan al revés (8 s de tope cada uno). Un módulo que falla no tira a los demás y queda en estado `failed` con su error.
   `critical: true` (solo `http`) hace que el servicio termine si ese módulo falla, para que el supervisor lo reintente.
-  **Dónde se enchufa uno nuevo:** en `createModules` de `backend/service.js`. Hoy hay dos: `http` (crítico) y `bot` (no crítico).
+  **Dónde se enchufa uno nuevo:** en `createModules` de `backend/service.js`. Hoy hay tres: `http` (crítico), `bot` y `orders` (no críticos).
 - **`GET /api/service`:** `{ version, startedAt, pid, memoryBytes, modules: [{ name, state, since, error, critical }] }`.
   Mismas reglas de acceso que `/api/status` (desde la PC sin login; desde la red, con sesión). `version` viene de `LP_VERSION`
   (la pasa la app) o de `ui/build-info.json`; sin eso, `dev`.
@@ -145,11 +145,11 @@ versiones del bot viejo **no** vinieron.
 
 ## Interfaz (`ui/`)
 
-Pantallas: **Inicio**, **Pedidos** y **Ajustes** (menú lateral en la PC, barra de abajo en el celular o en ventanas de menos de 860 px),
-más **Ajustes avanzados** (solo PC, `#avanzados`, se entra desde Ajustes). Sin Pedir ni Fuentes. Todo en español.
+Pantallas: **Inicio**, **Pedir**, **Pedidos** y **Ajustes** (menú lateral en la PC, barra de abajo en el celular o en ventanas de menos de 860 px),
+más **Ajustes avanzados** (solo PC, `#avanzados`, se entra desde Ajustes). Sin Fuentes (etapa 3). Todo en español.
 
 - **Sin paso de armado:** scripts clásicos que comparten globales, cargados en este orden desde `index.html`: `dom`, `protocol`, `qr`,
-  `logic`, `conn`, `state`, `actions`, `gates`, `update`, `tools`, `view-home`, `view-orders`, `view-settings`, `view-advanced`, `main`.
+  `logic`, `conn`, `state`, `actions`, `gates`, `update`, `tools`, `view-home`, `view-pedir`, `view-orders`, `view-settings`, `view-advanced`, `main`.
   Un nombre global repetido entre archivos rompe todo el script (`Identifier ... has already been declared`): al agregar uno, buscarlo.
 - **`logic.js`:** las reglas puras, sin DOM ni red, y lo único que prueban los tests de la interfaz (`test/ui.test.js`, `test/ui-logic.test.js`
   y `test/features.test.js` lo cargan como texto). El semáforo de Inicio es `homeStatus` (verde "Todo anda", amarillo con el problema y
@@ -160,13 +160,65 @@ más **Ajustes avanzados** (solo PC, `#avanzados`, se entra desde Ajustes). Sin 
 - **CSP sin código ni estilos en la página:** `script-src 'self'`, `style-src 'self'`. Lo dinámico usa variables de CSS por CSSOM (`--pct`).
   Funciona igual con `app://` (Electron, `serveUi` en `electron/main.cjs`) y con Capacitor (`webDir: ui`).
 - **Consulta (`main.js`):** cada 15 s y al volver a la pestaña lee `/api/status`, `/api/bot`, `/api/service`, `/api/control` (solo PC) y
-  `/api/library` (cada minuto). Ajustes suma `/api/server-info` y los dispositivos. Con el servicio caído, la PC ofrece "Solucionar"
+  `/api/library` (cada minuto) y `/api/orders`. Ajustes suma `/api/server-info` y los dispositivos. Con el servicio caído, la PC ofrece "Solucionar"
   (`lp:start-service`, solo app instalada) y el celular vuelve a buscar la PC.
 - **Primer uso:** sin elección guardada, el asistente de programas; sin administrador, crearlo. Solo en la PC.
 - **Vista previa (`npm run preview`, `scripts/preview.mjs`):** sirve `ui/` y un servicio **simulado** en `127.0.0.1:8899`, con datos
   inventados y sin tocar nada real. Escenarios: `?scenario=ok|problem|down|stopped|firstrun`, y `&mobile=1` para el celular. Abrir el index con
   `?scenario` reinicia el estado. Contraseña de administrador de prueba: `demo1234`. Frenar y prender cambia datos en memoria.
   `.claude/launch.json` la declara como "preview". `scripts/` no entra al instalador.
+
+## Pedir y Pedidos (etapa 2)
+
+Buscar y pedir desde la app, en la PC y en el celular, sin clave de TMDB ni Seerr: la búsqueda la hacen Radarr (`/movie/lookup`) y Sonarr
+(`/series/lookup`). Código en `backend/orders-search.js` (búsqueda y perfiles, solo lectura), `backend/orders.js` (pedidos) y
+`backend/orders-merge.js` (el listado unificado, función pura). Todo recibe sus dependencias, así que los tests (`test/orders-*.test.js`,
+con `test/orders-fakes.js`) usan un Radarr y un Sonarr simulados y carpetas temporales.
+
+- **`GET /api/search?q=&type=all|movie|tv`** (como `/api/status`: la PC sin sesión, el celular con sesión). `q` de 2 a 100 letras. Caché de 60 s y
+  búsquedas iguales a la vez comparten una sola consulta. Si Radarr o Sonarr fallan, devuelve lo del otro y `warnings: [{ source, code:
+  'down'|'error'|'off', message }]`; si fallan los dos, 502. Cada resultado: `type, id` (tmdbId o tvdbId), `title, year, overview, runtime, seasons
+  [{ number, episodes }], poster, status` (`available`, `library` "Ya está en Jellyfin" u `ordered` "Ya pedida: pendiente/bajando") y, en series
+  que ya están, `missingSeasons`. Como mucho 20, intercalados. `poster` solo es `https` de `image.tmdb.org` o `artworks.thetvdb.com` (`safePoster`);
+  la CSP de `ui/index.html` permite esos dos sitios en `img-src` y nada más.
+- **`GET /api/order-profiles`**: `{ movie, tv: { profiles: [{ key, name, hint }], default }, warnings }`. "1080 Latino" (el predeterminado) solo si
+  existe ese perfil en el programa, con la etiqueta `sin-subs`; "1080 Subtitulado" usa el perfil de ese nombre o, si no, el de siempre sin etiqueta
+  (para Bazarr); "1080 Cualquiera" el de siempre con `sin-subs`; "4K Latino" y "4K Subtitulado" solo si existen. **Nunca crea ni cambia un perfil**
+  ni toca su `minFormatScore`. Lo elegido la última vez se recuerda en cada dispositivo (`localStorage`).
+- **`POST /api/orders`** `{ type, id, profile, seasons? }` (Origin de la app; el celular con sesión; sin contraseña de administrador). El título, año y
+  póster salen de la búsqueda que hizo el servidor (`search.known`, o su propia consulta), **nunca** del cliente. Se guarda primero en
+  `<datos>\orders.json` (atómico) con quién lo pidió (`app` o `celular`), perfil y fecha, y después se manda **con el mismo código que el bot**:
+  `processRequest` de `bot/agent/core.js` y `processSeriesRequest` de `series.js` (mismas carpetas, `minimumAvailability`, `addOptions`, etiquetas y
+  temporadas; se les agregó solo `request.profileName` y que las temporadas puedan ser una lista, sin cambiar lo que hace el bot). Respuestas: 201 mandado,
+  202 en espera, 200 `duplicate: true`, 422 rechazado (queda "Con problema" con el motivo), 409 si ya está en Jellyfin o ya pedido, 503 si no se puede
+  consultar. Idempotente (dos pedidos iguales, incluso a la vez, no duplican); lo que ya está en Radarr o Sonarr no se toca, salvo las temporadas que
+  le faltan a una serie. Todas las escrituras pasan por `guardRadarr` y `guardSonarr`: no hay forma de llegar a un perfil, mover, renombrar o borrar.
+- **Espera y reintento:** si Radarr o Sonarr están apagados, o qBittorrent (como el bot), o todo está frenado con "Frenar todo" (`control.json`), el pedido
+  queda `waiting` y el módulo `orders` del servicio (`{ name: 'orders', critical: false }`, en `createModules` de `backend/service.js`) lo reintenta con
+  espera creciente 15 s, 30 s, 1, 2, 4, 8 y 10 min (frenado a propósito: cada 30 s sin llamar a nadie), también tras reiniciar (relee el archivo al arrancar).
+- **`GET /api/orders`**: un solo listado sin duplicados (app, celular, Telegram del bot incluido, buzón, Seerr y lo agregado en Radarr o Sonarr) con
+  `group` (`pend`, `down`, `ready`, `bad`), `state`, `note`, `progress`, `profile`, `requestedBy` (`app|celular|telegram|seerr`), `createdAt`, y lo que se
+  puede hacer (`localId`, `cancelId`, `deleteId`, `searchRef`, `canChangeProfile`, `reorderRef`, `importItem`). La regla de fusión y de estado es
+  `mergeOrders` (`orders-merge.js`, con tests): el estado sale de la cola, de los archivos y del pedido; las series dicen "Bajando 3 de 10 capítulos";
+  "Pendiente" dice "Todavía no está en tus fuentes. Se baja sola cuando aparezca." (sin inventar frecuencias). La interfaz (`buildUnifiedRows`) solo
+  lo dibuja; si el servicio es viejo y no lo tiene, arma las filas como antes (`buildOrderRows`).
+- **Con problema → "Ver opciones"** (`openOrderOptions` en `ui/actions.js`; `orderOptionsFor` decide qué se ofrece):
+  `POST /api/orders/search-again` `{ type, tmdbId|tvdbId }` (comando de búsqueda de Radarr o Sonarr; 429 si se repite antes de 10 minutos);
+  `POST /api/orders/<id>/profile` `{ profile }` (cambia `qualityProfileId` y la etiqueta, solo de un pedido hecho desde la app que **agregó** el título y
+  todavía sin archivos, y busca de nuevo); importar a mano (solo la PC, ya existía); cancelar.
+- **Cancelar y borrar:** un pedido en espera de la app se cancela con `POST /api/orders/<id>/cancel`, sin contraseña, desde la PC o el celular (no hay
+  archivos que borrar). Lo que ya está en Radarr o Sonarr sigue por `/api/requests/<id>/plan` y `/delete` con la contraseña de administrador, y
+  `createRequestRemover` reconoce `app-<id del pedido>` **sin aflojar nada**: solo si el pedido agregó el título él mismo (`addedByUs`), con la
+  comprobación estricta de siempre (monitoreado, carpeta de pedidos exacta, código de confirmación). Si el título ya estaba en la biblioteca, nunca
+  pasa a ser borrable.
+- **Función "Pedir"** (`order` en `FUNCTIONS`, necesita Radarr o Sonarr): encendida salvo que se apague, también para quien ya eligió antes (lo que no
+  está guardado cuenta como elegido). Apagada: las rutas dan 403 y la entrada del menú desaparece.
+- **Registro:** los mensajes del módulo no llevan títulos ni claves.
+- **Pantalla** (`ui/view-pedir.js`): menú entre Inicio y Pedidos; buscador con Enter y botón, filtros Todo/Películas/Series, grilla de pósters (lista en el
+  celular, con el detalle como hoja de abajo), "Cómo la querés", temporadas en series (todas menos especiales) y "Pedir en <perfil>". Una búsqueda vieja no
+  pisa a la última (`pedir.seq`); doble toque no pide dos veces. Estados de vacío, cargando, sin resultados, programa apagado (con "Prender" si `control`
+  está permitido) y error. Después de pedir, aviso con enlace a Pedidos y el resultado cambia de estado. En la vista previa (`npm run preview`),
+  `?scenario=searchdown` apaga Radarr y Sonarr; los títulos de ejemplo 902 (queda en espera) y 903 (rechazo) muestran esos caminos.
 
 ## Centro de control y datos para las pantallas
 
