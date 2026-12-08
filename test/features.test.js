@@ -340,7 +340,7 @@ describe('la interfaz muestra solo lo elegido', () => {
     assert.equal(choice.servers.bot, false);
     assert.equal(choice.functions.storage, false);
     assert.equal(choice.functions.library, true);
-    assert.equal(ui.featuresSummary(features), '8 de 9 programas · 9 de 10 funciones');
+    assert.equal(ui.featuresSummary(features), '8 de 9 programas · 10 de 11 funciones');
   });
 });
 

@@ -14,7 +14,10 @@ import { readFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { librarySettings } from './bot/agent/library.js';
+import { createSharedConfigReader } from './bot/shared-config.js';
 import { createControl, KEY_IDS } from './control.js';
+import { createArrClient, createProfiles, createSearch } from './orders-search.js';
 import { createServerInfo } from './server-info.js';
 import paths from './paths.cjs';
 import ports from './ports.cjs';
@@ -136,6 +139,8 @@ export const FUNCTIONS = {
   pauseDownloads: { needs: ['qbittorrent'], requires: ['downloads'] },
   manualImport: { needs: ['radarr', 'sonarr'], requires: ['downloads'] },
   requests: { needs: ['seerr', 'radarr', 'sonarr', 'bot'] },
+  // Search and order from the app itself (Radarr and Sonarr do the searching). On unless the user turned it off.
+  order: { needs: ['radarr', 'sonarr'] },
   deleteRequests: { needs: ['radarr', 'sonarr'] },
   library: { needs: ['radarr', 'sonarr'] },
   jellyfin: { needs: ['jellyfin'] },
@@ -3405,6 +3410,7 @@ export function createApp(
     bot = null,
     control = null,
     serverInfo = null,
+    ordering = null,
   },
 ) {
   let inFlight = null;
@@ -3646,6 +3652,18 @@ export function createApp(
       return sendJson(res, status, status === 404 ? { error: 'No existe' } : body);
     }
 
+    // Ordering from the app (Pedir): search and the profiles to choose from. Reading follows /api/status (outside this PC, with
+    // a session, which the check above already asked for).
+    if (ordering && (pathname === '/api/search' || pathname === '/api/order-profiles')) {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        return sendJson(res, 405, { error: 'Solo GET' });
+      }
+      if (functionOff('order')) return sendJson(res, 403, FEATURE_OFF);
+      if (pathname === '/api/order-profiles') return sendJson(res, ...(await ordering.profiles.list()));
+      return sendJson(res, ...(await ordering.search.search({ q: searchParams.get('q') ?? '', type: searchParams.get('type') ?? 'all' })));
+    }
+
     // The background service: version, since when it runs, pid, memory and the state of each of its modules. Same
     // access as /api/status (from outside this PC, with a session). Read only; no keys.
     if (service && pathname === '/api/service') {
@@ -3739,6 +3757,14 @@ export async function readProgramKey(config, id) {
   return id === 'bazarr' ? readBazarrApiKey(service.keyFile) : readXmlApiKey(service.keyFile);
 }
 
+/** Search and profile choices for ordering from the app, wired to the real Radarr and Sonarr (read only). */
+export function createDefaultOrdering({ features }) {
+  const arr = createArrClient({ config: DEFAULT_CONFIG, readKey: (id) => readProgramKey(DEFAULT_CONFIG, id) });
+  const sharedConfig = createSharedConfigReader();
+  const library = () => librarySettings({ library: sharedConfig().library });
+  return { arr, library, search: createSearch({ arr, features }), profiles: createProfiles({ arr, features, library }) };
+}
+
 /** The real backend with all its parts. backend/service.js starts it as one module of the background service. */
 export function createDefaultServer({ service = null, bot = null } = {}) {
   const features = createFeatures();
@@ -3773,5 +3799,6 @@ export function createDefaultServer({ service = null, bot = null } = {}) {
     folders: createFolderFixer(DEFAULT_CONFIG),
     service,
     bot,
+    ordering: createDefaultOrdering({ features: features.read }),
   });
 }

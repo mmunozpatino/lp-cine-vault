@@ -41,7 +41,7 @@ const seasonsText = (numbers) =>
   numbers.length === 1 ? `temporada ${numbers[0]}` : `temporadas ${numbers.join(', ')}`;
 
 const requestText = (r) =>
-  `${seriesName(r)}, ${r.seasons === 'all' ? 'todas las temporadas' : `temporada ${r.seasons}`}`;
+  `${seriesName(r)}, ${r.seasons === 'all' ? 'todas las temporadas' : Array.isArray(r.seasons) ? seasonsText(r.seasons) : `temporada ${r.seasons}`}`;
 
 const isAired = (episode, now) => Boolean(episode.airDateUtc) && Date.parse(episode.airDateUtc) <= now;
 
@@ -50,6 +50,8 @@ const isAired = (episode, now) => Boolean(episode.airDateUtc) && Date.parse(epis
 function resolveSeasons(wanted, seasons) {
   const known = seasons.map((s) => s.seasonNumber).filter((n) => n > 0).sort((a, b) => a - b);
   if (wanted === 'all') return known;
+  // The app can ask for several seasons at once (the bot always asks for one or all).
+  if (Array.isArray(wanted)) return known.filter((n) => wanted.some((w) => String(w) === String(n)));
   return known.filter((n) => String(n) === String(wanted));
 }
 
@@ -77,7 +79,7 @@ async function addNewSeries({ sonarr, library }, request, finish) {
 
   const profiles = await sonarr('GET', '/qualityprofile');
   const latino = request.latino === true;
-  const profileName = latino ? LATINO_SERIES_PROFILE_NAME : library?.seriesProfile ?? SERIES_PROFILE_NAME;
+  const profileName = latino ? LATINO_SERIES_PROFILE_NAME : request.profileName ?? library?.seriesProfile ?? SERIES_PROFILE_NAME;
   const profile = profiles.find((p) => p.name === profileName);
   if (!profile) return finish('failed', latino ? missingLatinoProfile() : `❌ Sonarr no tiene el perfil "${profileName}".`);
 
@@ -213,7 +215,7 @@ async function updateExistingSeries({ sonarr, now }, request, series, finish) {
   );
 }
 
-async function processSeriesRequest(ctx, request) {
+export async function processSeriesRequest(ctx, request) {
   const { sonarr, mailbox, state, now, saveState } = ctx;
   const report = (status, text) => mailbox('POST', `/api/series/requests/${request.id}/result`, { status, text });
 

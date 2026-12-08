@@ -30,7 +30,7 @@ async function syncLibrary({ radarr, mailbox, state }) {
   state.librarySignature = signature;
 }
 
-async function processRequest({ radarr, mailbox, state, now, library }, request) {
+export async function processRequest({ radarr, mailbox, state, now, library }, request) {
   const report = (status, text) => mailbox('POST', `/api/requests/${request.id}/result`, { status, text });
 
   // Anything already in Radarr stays exactly as it is, including unmonitored movies.
@@ -45,7 +45,8 @@ async function processRequest({ radarr, mailbox, state, now, library }, request)
   const latino = request.latino === true;
   let profileId = QUALITY_PROFILE_ID;
   // Profile ids differ from one server to another, so the library settings can name the profile instead.
-  const profileName = library?.movieProfile;
+  // A request made from the app can name the profile it wants; the bot never sets it.
+  const profileName = request.profileName ?? library?.movieProfile;
   if (profileName && !latino) {
     const profile = (await radarr('GET', '/qualityprofile')).find((p) => p.name === profileName);
     if (!profile) {

@@ -24,6 +24,7 @@ const FUNCTION_CHOICES = [
   { id: 'pauseDownloads', name: 'Pausar y reanudar descargas', text: 'El botón de Pedidos que pausa las descargas.', needs: ['qbittorrent'], requires: ['downloads'] },
   { id: 'manualImport', name: 'Importar a mano', text: 'Para descargas trabadas, solo en la app de la PC.', needs: ['radarr', 'sonarr'], requires: ['downloads'] },
   { id: 'requests', name: 'Pedidos', text: 'Lo pedido que todavía no llegó, en Pedidos.', needs: ['seerr', 'radarr', 'sonarr', 'bot'] },
+  { id: 'order', name: 'Pedir', text: 'Buscar y pedir películas y series desde la app, en la PC y en el celular.', needs: ['radarr', 'sonarr'] },
   { id: 'deleteRequests', name: 'Borrar pedidos', text: 'La papelera, con la contraseña de administrador.', needs: ['radarr', 'sonarr'] },
   { id: 'library', name: 'Biblioteca', text: 'Lo que ya llegó, en Inicio y en Pedidos.', needs: ['radarr', 'sonarr'] },
   { id: 'jellyfin', name: 'Sección Jellyfin', text: 'Usuarios, dispositivos y acceso rápido, en Ajustes avanzados.', needs: ['jellyfin'] },
