@@ -63,7 +63,11 @@ export function fakeArr({ profiles, movieLookup = MOVIE_LOOKUP, seriesLookup = S
     if (method === 'POST' && path === '/command') return { id: 1, name: body.name };
     if (source === 'radarr') {
       if (path === '/movie/lookup') return movieLookup.filter((movie) => movie.title.toLowerCase().includes(term)).map((movie) => ({ ...movie, ...(state.movies.find((m) => m.tmdbId === movie.tmdbId) ?? {}) }));
-      if (path === '/movie/lookup/tmdb') return movieLookup.find((movie) => movie.tmdbId === Number(query.get('tmdbId'))) ?? (() => { throw err(404, 'no existe'); })();
+      if (path === '/movie/lookup/tmdb') {
+        const found = movieLookup.find((movie) => movie.tmdbId === Number(query.get('tmdbId')));
+        if (!found) throw err(404, 'no existe');
+        return { ...found, ...(state.movies.find((movie) => movie.tmdbId === found.tmdbId) ?? {}) };
+      }
       if (method === 'GET' && path === '/movie') return query.has('tmdbId') ? find(state.movies, query, 'tmdbId') : state.movies;
       const one = /^\/movie\/(\d+)$/.exec(path);
       if (method === 'GET' && one) return state.movies.find((movie) => movie.id === Number(one[1])) ?? (() => { throw err(404); })();

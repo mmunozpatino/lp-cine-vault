@@ -241,10 +241,17 @@ export function createSearch({ arr, features = () => ({ enabled: { servers: {} }
     async lookup(type, id) {
       const source = SOURCE_OF[type];
       if (!on(source)) throw Object.assign(new Error('apagado'), { code: 'off' });
-      const raw = type === 'movie' ? await arr('radarr', 'GET', `/movie/lookup/tmdb?tmdbId=${id}`) : list(await arr('sonarr', 'GET', `/series/lookup?term=tvdb:${id}`)).find((item) => item?.tvdbId === id);
+      let raw;
+      try {
+        raw = type === 'movie' ? await arr('radarr', 'GET', `/movie/lookup/tmdb?tmdbId=${id}`) : list(await arr('sonarr', 'GET', `/series/lookup?term=tvdb:${id}`)).find((item) => item?.tvdbId === id);
+      } catch (error) {
+        if (error?.status === 404) return null;
+        throw error;
+      }
       const entry = raw ? normalizeLookup(type, raw) : null;
       if (!entry || entry.id !== id) return null;
-      return { ...entry, status: Number(raw.id) > 0 ? 'ordered' : 'available' };
+      const state = classify(type, raw, entry, null);
+      return { ...entry, status: state.status, ...(state.missingSeasons ? { missingSeasons: state.missingSeasons } : {}) };
     },
   };
 }

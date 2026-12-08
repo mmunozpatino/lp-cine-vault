@@ -16,7 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { librarySettings } from './bot/agent/library.js';
 import { createSharedConfigReader } from './bot/shared-config.js';
-import { createControl, KEY_IDS } from './control.js';
+import { createControl, KEY_IDS, readControlState } from './control.js';
+import { createOrders } from './orders.js';
 import { createArrClient, createProfiles, createSearch } from './orders-search.js';
 import { createServerInfo } from './server-info.js';
 import paths from './paths.cjs';
@@ -1967,6 +1968,8 @@ export function parseRequestId(id) {
   if ((match = /^(radarr|sonarr)-(\d{1,9})$/.exec(id))) {
     return { origin: 'telegram', kind: match[1] === 'radarr' ? 'movie' : 'tv', arrId: Number(match[2]) };
   }
+  // Pedido hecho desde la app (orders.json): solo si ese pedido agregó el título, y con la misma comprobación estricta.
+  if ((match = /^app-(o[a-f0-9]{8,24})$/.exec(id))) return { origin: 'app', orderId: match[1] };
   // Lo que se está bajando (Downloads): se busca por tmdbId en Radarr o Sonarr, con la comprobación estricta.
   if ((match = /^cola-(movie|tv)-(\d{1,9})$/.exec(id))) return { origin: 'cola', kind: match[1], tmdbId: Number(match[2]) };
   if ((match = /^buzon-(movie|tv)-(\d{1,9})-(\d{1,9})$/.exec(id))) {
@@ -1987,6 +1990,7 @@ export function createRequestRemover(
     takenRetries = 3,
     features = () => resolveFeatures(null),
     inProcess = null,
+    localOrders = null,
   } = {},
 ) {
   const confirmations = new Map();
@@ -2128,6 +2132,18 @@ export function createRequestRemover(
     const ref = parseRequestId(id);
     if (!ref) throw new NotARequest('Ese pedido no existe');
     const plan = { id, title: null, kind: ref.kind, mailbox: null, seerr: null, arr: null, notes: [], jellyfin: isOn('jellyfin') };
+    if (ref.origin === 'app') {
+      // Only what an order of the app put in Radarr or Sonarr itself. If the title was already in the library, it never becomes deletable.
+      const order = localOrders?.find(ref.orderId);
+      if (!order) throw new NotARequest('Ese pedido no existe');
+      if (order.state !== 'sent') throw new NotARequest('Ese pedido todavía no está en Radarr ni en Sonarr: se cancela desde Pedidos, sin contraseña.');
+      if (!order.addedByUs) throw new NotARequest('Ese título ya estaba en la biblioteca antes del pedido. No se borra.');
+      ref.kind = order.type;
+      ref.tmdbId = order.tmdbId;
+      ref.tvdbId = order.tvdbId;
+      plan.kind = ref.kind;
+      plan.localOrder = ref.orderId;
+    }
     if (ref.origin === 'seerr' && !isOn('seerr')) throw new NotARequest(`Seerr ${OFF_NOTE}`);
     if (ref.mailboxId && !isOn('bot')) throw new NotARequest(`El bot de Telegram ${OFF_NOTE}`);
     if (ref.origin === 'seerr') {
@@ -2149,7 +2165,7 @@ export function createRequestRemover(
     }
     if (ref.mailboxId) plan.mailbox = { kind: ref.kind, id: ref.mailboxId, tmdbId: ref.tmdbId };
     // Lo que viene de Telegram o de la cola solo existe como pedido en Radarr o Sonarr: ahí la comprobación es estricta.
-    const strict = (ref.origin === 'telegram' && !ref.mailboxId) || ref.origin === 'cola';
+    const strict = (ref.origin === 'telegram' && !ref.mailboxId) || ref.origin === 'cola' || ref.origin === 'app';
     const arrName = ref.kind === 'tv' ? 'Sonarr' : 'Radarr';
     if (!isOn(arrName.toLowerCase())) throw new NotARequest(`${arrName} ${OFF_NOTE}`);
     const part = ref.kind === 'tv' ? await seriesPart(ref, strict) : await moviePart(ref, strict);
@@ -2276,6 +2292,7 @@ export function createRequestRemover(
       const program = arrPart.source === 'radarr' ? 'Radarr' : 'Sonarr';
       const done = await step(`No se pudo terminar en ${program}`, async () => results.push(...(await removeFromArr(arrPart))));
       if (!done) return results;
+      if (plan.localOrder) localOrders?.forget(plan.localOrder);
       if (plan.jellyfin) results.push(await refreshJellyfin());
     }
     return results;
@@ -3664,6 +3681,35 @@ export function createApp(
       return sendJson(res, ...(await ordering.search.search({ q: searchParams.get('q') ?? '', type: searchParams.get('type') ?? 'all' })));
     }
 
+    // Orders from the app. The list reads like /api/status; making, cancelling and changing one need the app's Origin (and a
+    // session from the phone), never the administrator password: the password stays for deleting what is already in Radarr
+    // or Sonarr (/api/requests/<id>/plan and /delete).
+    if (ordering?.orders && (pathname === '/api/orders' || pathname.startsWith('/api/orders/'))) {
+      const { orders } = ordering;
+      if (pathname === '/api/orders' && req.method === 'GET') {
+        const status = await collectShared();
+        let libraryList = null;
+        if (library && !functionOff('library')) {
+          const [code, body] = await library.list({});
+          if (code === 200) libraryList = body;
+        }
+        return sendJson(res, ...(await orders.list({ status, library: libraryList })));
+      }
+      if (!post) {
+        res.setHeader('Allow', 'GET, POST');
+        return sendJson(res, 405, { error: 'Método no permitido' });
+      }
+      if (origin === undefined) return sendJson(res, 403, { error: 'Origen no permitido' });
+      if (functionOff('order')) return sendJson(res, 403, FEATURE_OFF);
+      if (pathname === '/api/orders') return sendJson(res, ...(await orders.create(await readJsonBody(req), { via: isLocal ? 'app' : 'celular' })));
+      if (pathname === '/api/orders/search-again') return sendJson(res, ...(await orders.searchAgain(await readJsonBody(req))));
+      const cancel = /^\/api\/orders\/(o[a-f0-9]{8,24})\/cancel$/.exec(pathname);
+      if (cancel) return sendJson(res, ...orders.cancel(cancel[1]));
+      const profile = /^\/api\/orders\/(o[a-f0-9]{8,24})\/profile$/.exec(pathname);
+      if (profile) return sendJson(res, ...(await orders.changeProfile(profile[1], await readJsonBody(req))));
+      return sendJson(res, 404, { error: 'No existe' });
+    }
+
     // The background service: version, since when it runs, pid, memory and the state of each of its modules. Same
     // access as /api/status (from outside this PC, with a session). Read only; no keys.
     if (service && pathname === '/api/service') {
@@ -3758,16 +3804,39 @@ export async function readProgramKey(config, id) {
 }
 
 /** Search and profile choices for ordering from the app, wired to the real Radarr and Sonarr (read only). */
-export function createDefaultOrdering({ features }) {
+export function createDefaultOrdering({ features, log }) {
   const arr = createArrClient({ config: DEFAULT_CONFIG, readKey: (id) => readProgramKey(DEFAULT_CONFIG, id) });
   const sharedConfig = createSharedConfigReader();
   const library = () => librarySettings({ library: sharedConfig().library });
-  return { arr, library, search: createSearch({ arr, features }), profiles: createProfiles({ arr, features, library }) };
+  let orders = null;
+  const search = createSearch({ arr, features, localStatus: (type, id) => orders?.localStatus(type, id) ?? null });
+  const profiles = createProfiles({ arr, features, library });
+  orders = createOrders({
+    file: path.join(DATA_DIR, 'orders.json'),
+    arr,
+    search,
+    profiles,
+    library,
+    features,
+    log,
+    // Stopped on purpose ("Frenar todo"): the orders wait instead of waking Radarr or Sonarr up.
+    isFrozen: () => Boolean(readControlState(path.join(DATA_DIR, 'control.json')).all),
+    qbitUp: async () => {
+      try {
+        await fetch(DEFAULT_CONFIG.services.qbittorrent.url, { redirect: 'manual', signal: AbortSignal.timeout(DEFAULT_CONFIG.httpTimeoutMs) });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  });
+  return { arr, library, search, profiles, orders };
 }
 
 /** The real backend with all its parts. backend/service.js starts it as one module of the background service. */
-export function createDefaultServer({ service = null, bot = null } = {}) {
+export function createDefaultServer({ service = null, bot = null, ordering = null } = {}) {
   const features = createFeatures();
+  ordering ??= createDefaultOrdering({ features: features.read });
   // Shared: a program that is being updated cannot be stopped or started at the same time, and the other way around.
   const busy = new Set();
   const updates = createUpdater(DEFAULT_CONFIG, { busy });
@@ -3790,7 +3859,7 @@ export function createDefaultServer({ service = null, bot = null } = {}) {
     updates,
     auth: createAuth(),
     downloads: createDownloadControl(DEFAULT_CONFIG),
-    requests: createRequestRemover(DEFAULT_CONFIG, { features: features.read, inProcess: bot }),
+    requests: createRequestRemover(DEFAULT_CONFIG, { features: features.read, inProcess: bot, localOrders: ordering?.orders ?? null }),
     imports: createImporter(DEFAULT_CONFIG),
     jellyfin: createJellyfin(DEFAULT_CONFIG),
     library: createLibrary(DEFAULT_CONFIG, { features: features.read }),
@@ -3799,6 +3868,6 @@ export function createDefaultServer({ service = null, bot = null } = {}) {
     folders: createFolderFixer(DEFAULT_CONFIG),
     service,
     bot,
-    ordering: createDefaultOrdering({ features: features.read }),
+    ordering,
   });
 }

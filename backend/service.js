@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDefaultServer, LISTEN, listen } from './server.js';
+import { createDefaultOrdering, createDefaultServer, createFeatures, LISTEN, listen } from './server.js';
 import { createBot } from './bot/control.js';
 import paths from './paths.cjs';
 import { createLogger, LOG_NAME } from './service-log.js';
@@ -75,10 +75,11 @@ export function createHttpModule({ createServer, host, port, listenImpl = listen
  * THE place where a module plugs into the service: the list of modules in the order they start (they stop in reverse).
  * Each one is `{ name, start(context), stop() }`; `context` is `{ log, dataDir }`. A module that fails does not tire the
  * others. The Telegram bot is not critical: if it cannot start, HTTP goes on (and it stays at rest if it is not configured).
- * `bot` is the one made by createBot (backend/bot/control.js); the HTTP routes use its `control`.
+ * `bot` is the one made by createBot (backend/bot/control.js); the HTTP routes use its `control`. `orders` (orders made from the app,
+ * backend/orders.js) retries the ones that were waiting for Radarr or Sonarr; not critical either.
  */
-export function createModules({ createServer, host, port, bot = createBot() }) {
-  return [createHttpModule({ createServer, host, port }), bot.module];
+export function createModules({ createServer, host, port, bot = createBot(), orders = null }) {
+  return [createHttpModule({ createServer, host, port }), bot.module, ...(orders ? [orders.module] : [])];
 }
 
 function ipcLogger() {
@@ -107,7 +108,8 @@ async function main() {
   const registry = createModuleRegistry({ log, context: { log, dataDir: paths.dataDir() } });
   const service = createService({ registry, version: readVersion() });
   const bot = createBot();
-  for (const module of createModules({ createServer: () => createDefaultServer({ service, bot: bot.control }), host: LISTEN.host, port: LISTEN.port, bot })) registry.add(module);
+  const ordering = createDefaultOrdering({ features: createFeatures().read, log });
+  for (const module of createModules({ createServer: () => createDefaultServer({ service, bot: bot.control, ordering }), host: LISTEN.host, port: LISTEN.port, bot, orders: ordering.orders })) registry.add(module);
 
   let closing = null;
   const shutdown = (code = 0) => {
