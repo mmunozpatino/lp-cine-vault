@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Misma regla que la app: sin código ni estilos dentro de la página. Sin red: todo habla con la app por window.lpSetup. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="color-scheme" content="dark" />
+    <title>Desinstalar LP Cine Vault</title>
+    <link rel="stylesheet" href="setup.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script src="logic.js"></script>
+    <script src="view.js"></script>
+    <script src="screens.js"></script>
+    <script src="uninstall.js"></script>
+  </body>
+</html>

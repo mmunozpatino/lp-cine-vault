@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mergeOrders } from '../backend/orders-merge.js';
+import { FAKE_SCENARIOS, runFakeEngine } from './fake-engine.mjs';
 
 const UI_DIR = fileURLToPath(new URL('../ui/', import.meta.url));
 const HOST = '127.0.0.1';
@@ -488,8 +489,50 @@ async function handleApi(req, res, pathname) {
   return send(res, 200, { ok: true });
 }
 
+// --- El asistente de instalación y la ventana de desinstalar (/setup/), con el motor simulado de fake-engine.mjs ---
+// Escenarios: ?scenario=ok|download-error|admin-denied|existing|partial|resume|blocker|uninstall-fail; &update=1 ofrece una versión
+// más nueva. Abrir la página con ?scenario reinicia el escenario. El shim reemplaza al preload de Electron (no viaja en la app).
+
+const fakeRun = { attempts: 0, cancelled: false };
+
+async function serveSetupPage(res, pathname) {
+  const relative = pathname.endsWith('/') ? `${pathname}index.html` : pathname;
+  const file = normalize(join(UI_DIR, decodeURIComponent(relative)));
+  if (!/[\\/]setup[\\/](index|uninstall)\.html$/.test(file) || !file.startsWith(UI_DIR)) return false;
+  const html = (await readFile(file, 'utf8')).replace('<script src="logic.js">', '<script src="/__preview/shim.js"></script>\n    <script src="logic.js">');
+  res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-store' });
+  res.end(html);
+  return true;
+}
+
+async function handleFakeEngine(req, res, pathname) {
+  if (pathname === '/__preview/shim.js') {
+    res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-store' });
+    return res.end(await readFile(fileURLToPath(new URL('./preview-setup-shim.js', import.meta.url))));
+  }
+  if (pathname === '/__preview/cancel') {
+    fakeRun.cancelled = true;
+    return send(res, 200, { ok: true });
+  }
+  const { scenario, command, payload } = await readBody(req);
+  const chosen = FAKE_SCENARIOS.includes(scenario) ? scenario : 'ok';
+  if (command === 'inspect') fakeRun.attempts = 0;
+  fakeRun.cancelled = false;
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+  const result = await runFakeEngine({
+    scenario: chosen,
+    command,
+    input: payload,
+    attempt: fakeRun.attempts,
+    isCancelled: () => fakeRun.cancelled,
+    emit: (message) => res.write(`${JSON.stringify(message)}\n`),
+  });
+  if (command === 'install') fakeRun.attempts += 1;
+  res.end(`${JSON.stringify(result)}\n`);
+}
+
 async function serveFile(res, pathname) {
-  const relative = decodeURIComponent(pathname === '/' ? '/index.html' : pathname);
+  const relative = decodeURIComponent(pathname === '/' ? '/index.html' : pathname.endsWith('/') ? `${pathname}index.html` : pathname);
   const file = normalize(join(UI_DIR, relative));
   if (!file.startsWith(UI_DIR.replace(/[\\/]$/, '') + sep)) {
     res.writeHead(404);
@@ -513,6 +556,8 @@ const server = createServer(async (req, res) => {
       res.writeHead(204, corsHeaders(req));
       return res.end();
     }
+    if (url.pathname.startsWith('/__preview/')) return await handleFakeEngine(req, res, url.pathname);
+    if (url.pathname.startsWith('/setup/') && (await serveSetupPage(res, url.pathname))) return;
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url.pathname);
     if ((url.pathname === '/' || url.pathname === '/index.html') && url.searchParams.has('scenario')) reset(url.searchParams.get('scenario'));
     return await serveFile(res, url.pathname);
@@ -523,5 +568,6 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Vista previa en http://${HOST}:${PORT}/?scenario=ok  (escenarios: ${SCENARIOS.join(', ')}; agregá &mobile=1 para el celular)`);
+  console.log(`Asistente: http://${HOST}:${PORT}/setup/?scenario=ok  y  http://${HOST}:${PORT}/setup/uninstall.html?scenario=ok  (escenarios: ${FAKE_SCENARIOS.join(', ')}; &update=1 ofrece una versión nueva)`);
   console.log(`Todo es simulado. Contraseña de administrador de prueba: ${DEMO_PASSWORD}`);
 });

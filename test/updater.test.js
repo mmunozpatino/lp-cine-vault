@@ -267,3 +267,16 @@ test('sin ninguna versión publicada no es un error: no hay nada que ofrecer', a
   assert.equal(await latestTagWithNet(fakeNet('redirect', 302, 'HEAD', 'https://github.com/mmunozpatino/lp-cine-vault/releases')), null);
   assert.equal(await latestTagWithNet(fakeNet('response', { statusCode: 404 })), null);
 });
+
+test('el asistente baja la versión sin --updated, y la actualización normal sigue con --updated', async () => {
+  const seen = [];
+  await installLatest({ currentVersion: '0.1.6', tempDir: tempDir(), fetchImpl: fakeFetch().fetchImpl, launch: (file, args) => seen.push(args), installerArgs: ['/S', '--force-run'] });
+  await installLatest({ currentVersion: '0.1.6', tempDir: tempDir(), fetchImpl: fakeFetch().fetchImpl, launch: (file, args) => seen.push(args) });
+  assert.deepEqual(seen, [['/S', '--force-run'], undefined]);
+});
+
+test('el instalador solo se lanza con argumentos conocidos (la interfaz no puede colar otros)', () => {
+  const { launchInstaller } = require('../electron/updater.cjs');
+  assert.throws(() => launchInstaller('instalador.exe', ['--updated', '/D=C:\otro']), /no permitidos/);
+  assert.throws(() => launchInstaller('instalador.exe', 'cualquier cosa'), /no permitidos/);
+});

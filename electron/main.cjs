@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, ipcMain, Menu, nativeImage, net, protocol, shell, Tray } = require('electron');
@@ -6,6 +7,10 @@ const { startBackend, stopBackend } = require('./backend.cjs');
 const { isReleaseUrl, isSeerrUrl, isServiceUrl } = require('./seerr-url.cjs');
 const { closeAction, isHiddenStart, loginItemSettings } = require('./startup.cjs');
 const { installLatest, latestRelease, latestTagWithNet, launchInstaller } = require('./updater.cjs');
+const paths = require('../backend/paths.cjs');
+const { runHeadless, engineScriptPath } = require('./engine.cjs');
+const { needsSetup, parseLaunch, startupMode } = require('./launch.cjs');
+const { createSetupWindows } = require('./setup.cjs');
 
 // La interfaz se sirve como app://lp-cine-vault, el único origen que acepta el backend. No se marca
 // como `secure`: la app va a pedirle datos por HTTP a la IP de LAN, y un origen seguro lo bloquearía.
@@ -28,7 +33,9 @@ let quitting = false;
 
 function serveUi(request) {
   const url = new URL(request.url);
-  const file = path.normalize(path.join(UI_DIR, decodeURIComponent(url.pathname)));
+  // Una carpeta (app://…/setup/) sirve su index.html.
+  const pathname = url.pathname.endsWith('/') ? `${url.pathname}index.html` : url.pathname;
+  const file = path.normalize(path.join(UI_DIR, decodeURIComponent(pathname)));
   if (url.host !== APP_HOST || !file.startsWith(UI_DIR + path.sep)) {
     return new Response('No existe', { status: 404 });
   }
@@ -79,7 +86,7 @@ function openSeerr(url) {
   seerrWindow.loadURL(url);
 }
 
-function createMainWindow({ hidden }) {
+function createMainWindow({ hidden, hash = '' }) {
   mainWindow = new BrowserWindow({
     show: !hidden,
     icon: ICON_PATH,
@@ -114,7 +121,7 @@ function createMainWindow({ hidden }) {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
-  mainWindow.loadURL(APP_URL);
+  mainWindow.loadURL(APP_URL + hash);
 }
 
 function showMainWindow() {
@@ -132,8 +139,9 @@ function quitApp() {
   app.quit();
 }
 
-/** Tray icon: click opens the window; its menu opens it or really quits the app (the backend keeps running). */
+/** Tray icon: click opens the window; its menu shows the version, looks for updates, opens it or really quits the app. */
 function createTray() {
+  if (tray) return;
   const source = nativeImage.createFromPath(ICON_PATH);
   const image = nativeImage.createEmpty();
   if (!source.isEmpty()) {
@@ -144,14 +152,26 @@ function createTray() {
   }
   tray = new Tray(image);
   tray.setToolTip('LP Cine Vault');
+  const version = currentVersion();
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Abrir LP Cine Vault', click: showMainWindow },
+      { type: 'separator' },
+      { label: version ? `Versión ${version}` : 'Versión de desarrollo', enabled: false },
+      { label: 'Buscar actualizaciones', click: checkUpdatesFromTray },
       { type: 'separator' },
       { label: 'Salir', click: quitApp },
     ]),
   );
   tray.on('click', showMainWindow);
+}
+
+/** "Buscar actualizaciones" de la bandeja: abre Ajustes y la interfaz hace la misma búsqueda que su botón. */
+function checkUpdatesFromTray() {
+  showMainWindow();
+  const send = () => mainWindow?.webContents.send('lp:check-updates');
+  if (mainWindow?.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', () => setTimeout(send, 500));
+  else send();
 }
 
 /** La versión de esta app, de build-info.json. Sin ese archivo es de desarrollo. */
@@ -165,9 +185,12 @@ function currentVersion() {
 
 let updating = false;
 
-/** "Actualizar ahora": solo desde la interfaz de la app y una vez por vez. */
-async function handleInstallUpdate(event) {
-  if (!event.senderFrame?.url?.startsWith(`app://${APP_HOST}/`)) return { ok: false, message: 'Pedido no permitido.' };
+/**
+ * Baja e instala la última versión (verificada). `sender` es la página que lo pidió (para mostrarle el avance); quien llama ya
+ * comprobó que sea de la app. `installerArgs`: por defecto `--updated /S --force-run`; el asistente usa otros para no saltarse
+ * su propio paso al reabrir.
+ */
+async function runInstallUpdate(sender, { installerArgs, progressChannel = 'lp:update-progress' } = {}) {
   if (!app.isPackaged) return { ok: false, message: 'Sin instalar, la app no se actualiza sola.' };
   if (updating) return { ok: false, message: 'Ya se está actualizando.' };
   updating = true;
@@ -177,19 +200,20 @@ async function handleInstallUpdate(event) {
       tempDir: app.getPath('temp'),
       fetchImpl: (url, options) => net.fetch(url, options),
       latestTag: () => latestTagWithNet(net),
+      installerArgs,
       // Antes del instalador se cierra el servicio de fondo de verdad: sin esto, el supervisor lo volvería a levantar con
-      // la versión vieja. Si el instalador no arranca, el servicio se vuelve a levantar.
-      launch: async (file) => {
+      // la versión vieja. Si el instalador no arranca, el servicio se vuelve a levantar (si el asistente ya terminó).
+      launch: async (file, args) => {
         await stopBackend();
         try {
-          launchInstaller(file);
+          launchInstaller(file, args);
         } catch (error) {
-          startBackend(app.getAppPath(), { version: currentVersion() });
+          if (!setupRunning) startBackend(app.getAppPath(), { version: currentVersion() });
           throw error;
         }
       },
       onProgress: (progress) => {
-        if (!event.sender.isDestroyed()) event.sender.send('lp:update-progress', progress);
+        if (!sender.isDestroyed()) sender.send(progressChannel, progress);
       },
     });
     // El instalador igual cierra la app; salir antes evita que la mate a mitad de algo.
@@ -201,56 +225,161 @@ async function handleInstallUpdate(event) {
   }
 }
 
-if (!app.requestSingleInstanceLock()) {
+/** "Actualizar ahora": solo desde la interfaz de la app y una vez por vez. */
+async function handleInstallUpdate(event) {
+  if (!event.senderFrame?.url?.startsWith(`app://${APP_HOST}/`) || event.senderFrame.url.startsWith(`app://${APP_HOST}/setup/`)) {
+    return { ok: false, message: 'Pedido no permitido.' };
+  }
+  return runInstallUpdate(event.sender);
+}
+
+/** La última versión publicada y sus novedades, sin la API de GitHub. */
+async function fetchLatestRelease() {
+  try {
+    const { tag, notes } = await latestRelease({
+      currentVersion: currentVersion(),
+      fetchImpl: (url, options) => net.fetch(url, options),
+      latestTag: () => latestTagWithNet(net),
+    });
+    return { ok: true, tag, notes };
+  } catch (error) {
+    return { ok: false, message: error.message };
+  }
+}
+
+/** El desinstalador de Windows queda al lado del .exe de la app instalada; la ruta es fija, nunca viene de la interfaz. */
+function uninstallerPath() {
+  return path.join(path.dirname(process.execPath), 'Uninstall LP Cine Vault.exe');
+}
+
+// --- Arranque ---
+
+const launch = parseLaunch(process.argv, process.env);
+const setupPending = needsSetup({ packaged: app.isPackaged, argv: process.argv, dataDir: paths.dataDir() });
+const mode = startupMode(launch, setupPending);
+// El asistente de instalación (null mientras no se abre) y la ventana de desinstalar o de pruebas, que corren aparte de la app.
+let setupWindows = null;
+let setupWindow = null;
+// Mientras el asistente esté pendiente, no se arranca el servicio ni el inicio con Windows.
+let setupRunning = setupPending && mode === 'setup';
+
+/** La app de todos los días: servicio, inicio con Windows, bandeja y ventana. */
+function startApp({ hidden, hash = '' }) {
+  // Solo la app instalada se registra al iniciar Windows (en segundo plano) y lanza su propio backend.
+  if (app.isPackaged) {
+    app.setLoginItemSettings(loginItemSettings());
+    startBackend(app.getAppPath(), { version: currentVersion() });
+  }
+  createTray();
+  createMainWindow({ hidden, hash });
+}
+
+/** Terminó el asistente: el panel en Fuentes si lo pidió, y recién ahí se arranca todo. */
+async function finishSetup({ open }) {
+  setupRunning = false;
+  startApp({ hidden: !open, hash: open ? '#fuentes' : '' });
+}
+
+function registerCommonIpc() {
+  protocol.handle('app', serveUi);
+  setupWindows = createSetupWindows({
+    app,
+    host: APP_HOST,
+    iconPath: ICON_PATH,
+    preloadPath: path.join(__dirname, 'setup-preload.cjs'),
+    currentVersion,
+    latestRelease: fetchLatestRelease,
+    installUpdate: runInstallUpdate,
+    onFinish: finishSetup,
+  });
+}
+
+function registerAppIpc() {
+  ipcMain.handle('lp:install-update', handleInstallUpdate);
+  // La última versión (redirección de github.com) y sus novedades (version.json), sin el límite de la API. Solo para
+  // la interfaz de la app.
+  ipcMain.handle('lp:latest-release', async (event) => {
+    if (!event.senderFrame?.url?.startsWith(`app://${APP_HOST}/`)) return { ok: false, message: 'Pedido no permitido.' };
+    return fetchLatestRelease();
+  });
+  // "Solucionar" cuando el servidor no responde: vuelve a lanzar el supervisor. Si ya hay un servicio, el nuevo termina
+  // solo, así que pedirlo de más no hace daño. Solo en la app instalada y solo desde su interfaz.
+  ipcMain.handle('lp:start-service', (event) => {
+    if (!event.senderFrame?.url?.startsWith(`app://${APP_HOST}/`)) return { ok: false, message: 'Pedido no permitido.' };
+    if (!app.isPackaged) return { ok: false, message: 'Sin instalar, el servicio se levanta con npm start.' };
+    if (setupRunning) return { ok: false, message: 'Primero hay que terminar la instalación.' };
+    try {
+      startBackend(app.getAppPath(), { version: currentVersion() });
+      return { ok: true };
+    } catch {
+      return { ok: false, message: 'No se pudo levantar el servicio.' };
+    }
+  });
+  // "Desinstalar LP Cine Vault" de Ajustes: abre el desinstalador de Windows, que pregunta antes de tocar nada. La ruta la fija
+  // este código; la interfaz no pasa nada.
+  ipcMain.handle('lp:uninstall', (event) => {
+    const url = event.senderFrame?.url ?? '';
+    if (!url.startsWith(`app://${APP_HOST}/`) || url.startsWith(`app://${APP_HOST}/setup/`)) return { ok: false, message: 'Pedido no permitido.' };
+    if (!app.isPackaged) return { ok: false, message: 'Sin instalar, no hay nada que desinstalar.' };
+    const file = uninstallerPath();
+    if (!fs.existsSync(file)) return { ok: false, message: 'No se encontró el desinstalador.' };
+    try {
+      const child = spawn(file, [], { detached: true, stdio: 'ignore' });
+      child.on('error', () => {});
+      child.unref();
+      return { ok: true };
+    } catch {
+      return { ok: false, message: 'No se pudo abrir el desinstalador.' };
+    }
+  });
+}
+
+if (mode === 'uninstall' || mode === 'headless') {
+  // Estas ejecuciones no usan el candado de una sola instancia: la desinstalación tiene que poder abrirse con la app
+  // andando, y la corrida sin ventanas no compite con nadie. Van con su propia carpeta de sesión.
+  app.setPath('userData', path.join(app.getPath('temp'), `lp-cine-vault-${mode}`));
+  app.whenReady().then(async () => {
+    Menu.setApplicationMenu(null);
+    if (mode === 'headless') {
+      const override = process.env.LP_CINE_VAULT_ENGINE;
+      const script = override && path.isAbsolute(override) ? override : engineScriptPath(app.getAppPath());
+      app.exit(await runHeadless({ script }));
+      return;
+    }
+    registerCommonIpc();
+    setupWindow = setupWindows.openUninstall();
+  });
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   // Opened again (Start menu, shortcut) while running, even hidden in the tray: show it. A second
   // background start from Windows does nothing.
   app.on('second-instance', (_event, argv) => {
-    if (!isHiddenStart(argv)) showMainWindow();
+    if (setupRunning) {
+      if (setupWindow && !setupWindow.isDestroyed()) {
+        if (setupWindow.isMinimized()) setupWindow.restore();
+        setupWindow.focus();
+      }
+      return;
+    }
+    if (!parseLaunch(argv).hidden) showMainWindow();
   });
   // app.quit() (tray "Salir", or an update) closes the window for real.
   app.on('before-quit', () => {
     quitting = true;
   });
   app.whenReady().then(() => {
-    // Solo la app instalada se registra al iniciar Windows (en segundo plano) y lanza su propio backend.
-    if (app.isPackaged) {
-      app.setLoginItemSettings(loginItemSettings());
-      startBackend(app.getAppPath(), { version: currentVersion() });
-    }
     Menu.setApplicationMenu(null);
-    protocol.handle('app', serveUi);
-    ipcMain.handle('lp:install-update', handleInstallUpdate);
-    // La última versión (redirección de github.com) y sus novedades (version.json), sin el límite de la API. Solo para
-    // la interfaz de la app.
-    ipcMain.handle('lp:latest-release', async (event) => {
-      if (!event.senderFrame?.url?.startsWith(`app://${APP_HOST}/`)) return { ok: false, message: 'Pedido no permitido.' };
-      try {
-        const { tag, notes } = await latestRelease({
-          currentVersion: currentVersion(),
-          fetchImpl: (url, options) => net.fetch(url, options),
-          latestTag: () => latestTagWithNet(net),
-        });
-        return { ok: true, tag, notes };
-      } catch (error) {
-        return { ok: false, message: error.message };
-      }
-    });
-    // "Solucionar" cuando el servidor no responde: vuelve a lanzar el supervisor. Si ya hay un servicio, el nuevo termina
-    // solo, así que pedirlo de más no hace daño. Solo en la app instalada y solo desde su interfaz.
-    ipcMain.handle('lp:start-service', (event) => {
-      if (!event.senderFrame?.url?.startsWith(`app://${APP_HOST}/`)) return { ok: false, message: 'Pedido no permitido.' };
-      if (!app.isPackaged) return { ok: false, message: 'Sin instalar, el servicio se levanta con npm start.' };
-      try {
-        startBackend(app.getAppPath(), { version: currentVersion() });
-        return { ok: true };
-      } catch {
-        return { ok: false, message: 'No se pudo levantar el servicio.' };
-      }
-    });
-    createTray();
-    createMainWindow({ hidden: isHiddenStart(process.argv, app.getLoginItemSettings(loginItemSettings())) });
+    registerCommonIpc();
+    registerAppIpc();
+    if (mode === 'quiet') {
+      // Inicio de Windows con el asistente sin terminar: no se muestra nada ni se arranca el servicio.
+      app.quit();
+    } else if (mode === 'setup') {
+      setupWindow = setupWindows.openSetup();
+    } else {
+      startApp({ hidden: isHiddenStart(process.argv, app.getLoginItemSettings(loginItemSettings())) });
+    }
   });
   app.on('window-all-closed', () => app.quit());
 }

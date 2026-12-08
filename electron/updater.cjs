@@ -257,7 +257,7 @@ async function latestRelease({ currentVersion, fetchImpl, latestTag = () => fetc
  * de fondo para que nadie lo reviva). Devuelve { version } cuando el instalador ya arrancó; la app
  * se cierra sola poco después.
  */
-async function installLatest({ currentVersion, tempDir, fetchImpl, latestTag = () => fetchLatestTag(fetchImpl), onProgress, launch = launchInstaller, apiLimit }) {
+async function installLatest({ currentVersion, tempDir, fetchImpl, latestTag = () => fetchLatestTag(fetchImpl), onProgress, launch = launchInstaller, apiLimit, installerArgs }) {
   if (!currentVersion) throw new Error('Esta es una versión de desarrollo: no se actualiza sola.');
   const tag = await latestTag();
   if (!tag) throw new Error('Todavía no hay versiones publicadas.');
@@ -269,13 +269,17 @@ async function installLatest({ currentVersion, tempDir, fetchImpl, latestTag = (
   fs.rmSync(dir, { recursive: true, force: true });
   const file = path.join(dir, `LP-Cine-Vault-Setup-${installer.version}.exe`);
   await downloadInstaller(installer, file, { fetchImpl, onProgress });
-  await launch(file);
+  await launch(file, installerArgs);
   return { version: installer.version };
 }
 
-/** El instalador corre aparte: sigue vivo cuando cierra a la app. */
-function launchInstaller(file) {
-  const child = spawn(file, INSTALLER_ARGS, { detached: true, stdio: 'ignore', windowsHide: true });
+/**
+ * El instalador corre aparte: sigue vivo cuando cierra a la app. `args` solo puede ser de los argumentos conocidos del
+ * instalador: desde el asistente se baja sin `--updated`, para que al reabrir el asistente siga pendiente.
+ */
+function launchInstaller(file, args = INSTALLER_ARGS) {
+  if (!Array.isArray(args) || args.some((arg) => !INSTALLER_ARGS.includes(arg))) throw new Error('Argumentos del instalador no permitidos.');
+  const child = spawn(file, args, { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
 }
 
