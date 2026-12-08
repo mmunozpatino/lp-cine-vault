@@ -15,6 +15,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createControl, KEY_IDS } from './control.js';
+import { createServerInfo } from './server-info.js';
 import paths from './paths.cjs';
 import ports from './ports.cjs';
 
@@ -1585,7 +1586,7 @@ export function createUpdater(
   return { annotate, refresh, start, status, isRunning };
 }
 
-// --- Login y emparejamiento. El protocolo de la app está en ui/index.html, sección "Protocolo" ---
+// --- Login y emparejamiento. El protocolo de la app está en ui/protocol.js ---
 
 const hmac = (key, message) => createHmac('sha256', key).update(message).digest();
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
@@ -3403,6 +3404,7 @@ export function createApp(
     service = null,
     bot = null,
     control = null,
+    serverInfo = null,
   },
 ) {
   let inFlight = null;
@@ -3654,6 +3656,15 @@ export function createApp(
       return sendJson(res, 200, service.info());
     }
 
+    // What the server uses today (profiles, size caps, folders, subtitle profiles), read from its programs. Read only.
+    if (serverInfo && pathname === '/api/server-info') {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        return sendJson(res, 405, { error: 'Solo GET' });
+      }
+      return sendJson(res, ...(await serverInfo()));
+    }
+
     if (pathname !== '/api/status') return sendJson(res, 404, { error: 'No existe' });
     if (req.method !== 'GET') {
       res.setHeader('Allow', 'GET');
@@ -3712,6 +3723,15 @@ export function listen(server, host, port) {
 /** The address and port this backend listens on (8797 unless a test overrides it). */
 export const LISTEN = { host: HOST, port: PORT };
 
+/** GET JSON from one of the programs with its own key (read from its file each time, never kept or sent anywhere). */
+async function readFromProgram(config, id, pathname) {
+  const service = config.services[id];
+  let headers = {};
+  if (id === 'bazarr') headers = { 'X-API-KEY': await readBazarrApiKey(service.keyFile) };
+  else if (id === 'radarr' || id === 'sonarr') headers = { 'X-Api-Key': await readXmlApiKey(service.keyFile) };
+  return getJson(`${service.url}${pathname}`, { headers, timeoutMs: config.httpTimeoutMs });
+}
+
 /** The API key of Radarr, Sonarr, Prowlarr or Bazarr, read from its own file on this PC. Throws if it cannot. */
 export async function readProgramKey(config, id) {
   if (!KEY_IDS.includes(id)) throw new Error('sin clave');
@@ -3740,6 +3760,7 @@ export function createDefaultServer({ service = null, bot = null } = {}) {
     allowedOrigins: ALLOWED_ORIGINS,
     act: control.act,
     control,
+    serverInfo: createServerInfo({ get: (id, pathname) => readFromProgram(DEFAULT_CONFIG, id, pathname), features: features.read }),
     updates,
     auth: createAuth(),
     downloads: createDownloadControl(DEFAULT_CONFIG),

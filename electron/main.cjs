@@ -237,6 +237,18 @@ if (!app.requestSingleInstanceLock()) {
         return { ok: false, message: error.message };
       }
     });
+    // "Solucionar" cuando el servidor no responde: vuelve a lanzar el supervisor. Si ya hay un servicio, el nuevo termina
+    // solo, así que pedirlo de más no hace daño. Solo en la app instalada y solo desde su interfaz.
+    ipcMain.handle('lp:start-service', (event) => {
+      if (!event.senderFrame?.url?.startsWith(`app://${APP_HOST}/`)) return { ok: false, message: 'Pedido no permitido.' };
+      if (!app.isPackaged) return { ok: false, message: 'Sin instalar, el servicio se levanta con npm start.' };
+      try {
+        startBackend(app.getAppPath(), { version: currentVersion() });
+        return { ok: true };
+      } catch {
+        return { ok: false, message: 'No se pudo levantar el servicio.' };
+      }
+    });
     createTray();
     createMainWindow({ hidden: isHiddenStart(process.argv, app.getLoginItemSettings(loginItemSettings())) });
   });

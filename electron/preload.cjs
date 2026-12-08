@@ -1,5 +1,5 @@
-// Lo único que la interfaz puede pedirle a la app de Windows: cuál es la última versión publicada y sus novedades, e
-// instalarla.
+// Lo único que la interfaz puede pedirle a la app de Windows: cuál es la última versión publicada y sus novedades,
+// instalarla y volver a levantar el servicio de fondo.
 // Qué bajar lo decide el proceso principal; la interfaz no pasa ninguna dirección.
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -12,6 +12,11 @@ contextBridge.exposeInMainWorld('lpDesktop', {
     const result = await ipcRenderer.invoke('lp:latest-release');
     if (!result.ok) throw new Error(result.message);
     return { tag: result.tag, notes: typeof result.notes === 'string' ? result.notes : '' };
+  },
+  /** Vuelve a lanzar el servicio de fondo (si ya anda, no pasa nada). Se resuelve cuando se lo pidió. */
+  async startService() {
+    const result = await ipcRenderer.invoke('lp:start-service');
+    if (!result.ok) throw new Error(result.message);
   },
   /** onProgress recibe { received, total } en bytes. Se resuelve con { version } cuando arrancó el instalador. */
   installUpdate(onProgress) {
