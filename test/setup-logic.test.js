@@ -31,8 +31,8 @@ describe('contraseña', () => {
     assert.equal(validateUser('ana.perez@casa'), null);
     assert.notEqual(validateUser('a'), null);
     assert.notEqual(validateUser('con espacio'), null);
-    assert.equal(validatePassword('123456'), null);
-    assert.notEqual(validatePassword('12345'), null);
+    assert.equal(validatePassword('12345678'), null);
+    assert.notEqual(validatePassword('1234567'), null);
     assert.notEqual(validatePassword('x'.repeat(129)), null);
   });
 

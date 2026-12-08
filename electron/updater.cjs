@@ -279,7 +279,7 @@ async function installLatest({ currentVersion, tempDir, fetchImpl, latestTag = (
  */
 function launchInstaller(file, args = INSTALLER_ARGS) {
   if (!Array.isArray(args) || args.some((arg) => !INSTALLER_ARGS.includes(arg))) throw new Error('Argumentos del instalador no permitidos.');
-  const child = spawn(file, args, { detached: true, stdio: 'ignore', windowsHide: true });
+  const child = spawn(file, args, { cwd: path.dirname(file), detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
 }
 

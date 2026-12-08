@@ -24,7 +24,7 @@ const INSTALL_STEPS = [
 const ADOPT_STEPS = [{ id: 'adopt', label: 'Conectar con el servidor que ya está' }];
 
 const DEFAULT_PROGRAMS = ['Jellyfin', 'Radarr', 'Sonarr', 'Prowlarr', 'qBittorrent', 'Bazarr'];
-const USER_PATTERN = /^[A-Za-z0-9._@-]{3,64}$/;
+const USER_PATTERN = /^[A-Za-z0-9._@-]{3,40}$/;
 
 /** Qué pantalla del menú de la izquierda se marca (la de error cuenta como la de instalación). */
 function navIndex(screen) {
@@ -33,12 +33,12 @@ function navIndex(screen) {
 }
 
 function validateUser(user) {
-  return USER_PATTERN.test(String(user ?? '')) ? null : 'El usuario lleva de 3 a 64 letras, números o . _ - @';
+  return USER_PATTERN.test(String(user ?? '')) ? null : 'El usuario lleva de 3 a 40 letras, números o . _ - @';
 }
 
 function validatePassword(password) {
   const length = String(password ?? '').length;
-  if (length < 6) return 'La contraseña lleva al menos 6 caracteres.';
+  if (length < 8) return 'La contraseña lleva al menos 8 caracteres.';
   if (length > 128) return 'La contraseña lleva como mucho 128 caracteres.';
   return null;
 }

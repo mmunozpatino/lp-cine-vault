@@ -70,7 +70,19 @@ export function qbitCategories(downloads) {
 }
 
 /** Whether a settings text has the WebUI on. */
-export const iniWebUiOn = (text) => /^\s*WebUI\\Enabled\s*=\s*true\s*$/im.test(String(text ?? ''));
+export const iniWebUiOn = (text) => webUiGet(text, 'Enabled') === 'true';
+
+// qBittorrent 5.3 moved the WebUI keys from [Preferences] (WebUI\Port) to their own [WebUI] section (Port), the first time it opens
+// an older file. Once moved, it ignores the old ones.
+const webUiMoved = (text) => iniGet(text, 'WebUI', 'Port') !== null || iniGet(text, 'WebUI', 'Enabled') !== null || Number(iniGet(text, 'Meta', 'MigrationVersion')) >= 12;
+/** One WebUI setting (Port, Username…), wherever this qBittorrent keeps it, or null. */
+export const webUiGet = (text, key) => (webUiMoved(text) ? iniGet(text, 'WebUI', key) : iniGet(text, 'Preferences', 'WebUI\\' + key))?.trim() ?? null;
+/** The settings text with the WebUI entries set where this qBittorrent reads them. */
+export function webUiSet(text, entries) {
+  if (!webUiMoved(text)) return iniSet(text, 'Preferences', entries);
+  const own = entries.filter(([key]) => key !== 'WebUI\\UPnP').map(([key, ...rest]) => [key.slice('WebUI\\'.length), ...rest]);
+  return iniSet(text, 'WebUI', own);
+}
 
 /** Logs in to the WebUI at `base`. Returns a session ({ call, logout }), or null if these user and password don't work. */
 export async function qbitLogin(fetchImpl, creds, base = localUrl('qbittorrent')) {
@@ -155,14 +167,14 @@ export function iniSet(text, section, entries) {
 /** The WebUI entries for a settings file that already exists: on, local only, with this user and password. */
 export function webUiEntries(username, passwordHash, port = DEFAULT_PORTS.qbittorrent) {
   return [
-    ['WebUI\Enabled', 'true'],
-    ['WebUI\Address', '127.0.0.1'],
-    ['WebUI\Port', String(port)],
-    ['WebUI\UPnP', 'false'],
-    ['WebUI\LocalHostAuth', 'false'],
-    ['WebUI\CSRFProtection', 'true', true],
-    ['WebUI\ClickjackingProtection', 'true', true],
-    ['WebUI\Username', username],
-    ['WebUI\Password_PBKDF2', iniValue(passwordHash)],
+    ['WebUI\\Enabled', 'true'],
+    ['WebUI\\Address', '127.0.0.1'],
+    ['WebUI\\Port', String(port)],
+    ['WebUI\\UPnP', 'false'],
+    ['WebUI\\LocalHostAuth', 'false'],
+    ['WebUI\\CSRFProtection', 'true', true],
+    ['WebUI\\ClickjackingProtection', 'true', true],
+    ['WebUI\\Username', username],
+    ['WebUI\\Password_PBKDF2', iniValue(passwordHash)],
   ];
 }

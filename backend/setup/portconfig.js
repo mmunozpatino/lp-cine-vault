@@ -22,12 +22,12 @@ export function yamlPort(yaml) {
   return null;
 }
 
-/** qBittorrent's .ini: WebUI\Port inside [Preferences]. */
+/** qBittorrent's .ini: WebUI\Port inside [Preferences], or Port inside [WebUI] since 5.3. */
 export function iniPort(text) {
-  let inside = false;
+  let inside = '';
   for (const line of String(text).split(/\r?\n/)) {
-    if (/^\s*\[.+\]\s*$/.test(line)) inside = line.trim() === '[Preferences]';
-    else if (inside && line.trim().startsWith('WebUI\\Port=')) return number(line.slice(line.indexOf('=') + 1));
+    if (/^\s*\[.+\]\s*$/.test(line)) inside = line.trim();
+    else if ((inside === '[Preferences]' && line.trim().startsWith('WebUI\\Port=')) || (inside === '[WebUI]' && line.trim().startsWith('Port='))) return number(line.slice(line.indexOf('=') + 1));
   }
   return null;
 }

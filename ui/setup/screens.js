@@ -97,7 +97,7 @@ function buildFolders() {
 }
 
 function buildPassword() {
-  const user = textField({ id: 'user', label: 'Usuario', value: 'admin', maxlength: 64, autocomplete: 'username' });
+  const user = textField({ id: 'user', label: 'Usuario', value: 'admin', maxlength: 40, autocomplete: 'username' });
   const first = textField({ id: 'pass-1', label: 'Contraseña', type: 'password', maxlength: 128, autocomplete: 'new-password' });
   const second = textField({ id: 'pass-2', label: 'Repetila', type: 'password', maxlength: 128, autocomplete: 'new-password' });
   const status = h('span', { class: 'status' });

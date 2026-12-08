@@ -98,7 +98,8 @@ test('the elevated script: literal paths, hash checked again, narrow firewall, l
   assert.ok(!/%USERPROFILE%|%APPDATA%|\$env:(APPDATA|USERPROFILE|LOCALAPPDATA)/i.test(script));
   assert.ok(!/(^|\s)(Uninstall|Install)\(/.test(script));
   assert.ok(script.includes('/grant'));
-  assert.ok(!/\/T\b/.test(script.split('icacls')[1] ?? ''));
+  // Never recursive over the person's folders: only over the programs' own ones in ProgramData.
+  for (const l of script.split('\n').filter((x) => /icacls/.test(x) && /\/T\b/.test(x))) assert.match(l, /icacls\.exe 'C:\\ProgramData\\(Radarr|Sonarr|Prowlarr)' \/grant '\*S-1-5-19:/);
   assert.ok(!/-RemoteAddress\s+('?Any'?|\*)/i.test(script));
   const withTailscale = installScript({ steps: [], firewall: { app: 8797, jellyfin: false, tailscale: true } });
   assert.ok(withTailscale.includes("'100.64.0.0/10'"));
@@ -265,4 +266,17 @@ test('qBittorrent keeps only a salted PBKDF2 hash of the password, never the pas
   assert.match(a, /^@ByteArray\([A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+\)$/);
   assert.notEqual(a, b);
   assert.ok(!a.includes('clave-de-prueba-123'));
+});
+
+test('qBittorrent: the WebUI settings are read and written in the old and in the new place (5.3)', async () => {
+  const { webUiEntries, webUiGet, webUiSet } = await import('../backend/setup/qbit.js');
+  const old = '[Preferences]\r\nWebUI\\Enabled=true\r\nWebUI\\Username=ana\r\n';
+  const moved = '[Meta]\r\nMigrationVersion=12\r\n\r\n[WebUI]\r\nEnabled=true\r\nPort=8080\r\nUsername=ana\r\n\r\n[Preferences]\r\nWebUI\\UPnP=false\r\n';
+  for (const text of [old, moved]) {
+    assert.equal(webUiGet(text, 'Username'), 'ana');
+    const next = webUiSet(text, webUiEntries('beto', '@ByteArray(x:y)', 8080));
+    assert.equal(webUiGet(next, 'Username'), 'beto');
+    assert.equal(webUiGet(next, 'Address'), '127.0.0.1');
+  }
+  assert.ok(!/WebUI\\Username/.test(webUiSet(moved, webUiEntries('beto', 'x'))));
 });

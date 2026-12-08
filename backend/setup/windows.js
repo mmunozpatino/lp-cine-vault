@@ -157,8 +157,9 @@ export function createWindowsPlatform({ run = powershell, readFile, spawn = node
     },
 
     /** Opens a program as this user and leaves it running on its own (qBittorrent). */
+    // It stays open: standing in the app's own folder, it would lock it and block updating or uninstalling.
     launch(exe) {
-      spawn(exe, [], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+      spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore', windowsHide: false }).unref();
     },
 
     /** Runs icacls as this user on a file of its own: only this user (and nobody else) can read it. */

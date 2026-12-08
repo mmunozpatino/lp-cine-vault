@@ -124,6 +124,11 @@ export function serviceLines(ids) {
         '    }',
       );
     }
+    if (bin) {
+      // Its service runs as LocalService (S-1-5-19), which must write its own settings there. Sonarr's silent install leaves it
+      // without that permission, and it dies at startup with "config.xml is denied".
+      lines.push(`    & icacls.exe ${ps(path.win32.dirname(bin))} /grant '*S-1-5-19:(OI)(CI)M' /T /C /Q | Out-Null`);
+    }
     lines.push(
       `    if (-not (Get-Service -Name ${name} -ErrorAction SilentlyContinue)) { throw 'no quedó como servicio de Windows' }`,
       `    Set-Service -Name ${name} -StartupType Automatic -ErrorAction Stop`,

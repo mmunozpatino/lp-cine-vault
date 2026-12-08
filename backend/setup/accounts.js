@@ -7,7 +7,7 @@
 // leaves something unconnected, the caller says so in `notes`.
 import path from 'node:path';
 import { APPS, AppError, appUrl, client, outcome, readApiKey, servarr } from './apps.js';
-import { iniGet, iniSet, qbitCategories, qbitCategoriesPath, qbitConfig, qbitIniPath, qbitLogin, qbitPasswordHash, iniWebUiOn, webUiEntries } from './qbit.js';
+import { qbitCategories, qbitCategoriesPath, qbitConfig, qbitIniPath, qbitLogin, qbitPasswordHash, iniWebUiOn, webUiEntries, webUiGet, webUiSet } from './qbit.js';
 import { portOf } from './ports.js';
 
 export const USER_RULE = 'El usuario tiene que tener entre 3 y 40 letras, números o . _ - @, sin espacios.';
@@ -111,7 +111,7 @@ export async function configureQbit({ creds, ctx, ours }) {
   if (!ours) return outcome('qbittorrent', 'kept', 'qBittorrent: ya estaba instalado: no se le cambió el usuario ni la contraseña.');
   const file = qbitIniPath(ctx.appData);
   const ini = await readIni(ctx);
-  if (ini !== null && iniGet(ini, 'Preferences', 'WebUI\\Username') === creds.username && iniWebUiOn(ini) && iniGet(ini, 'Preferences', 'WebUI\\Address') === '127.0.0.1') {
+  if (ini !== null && webUiGet(ini, 'Username') === creds.username && iniWebUiOn(ini) && webUiGet(ini, 'Address') === '127.0.0.1') {
     return outcome('qbittorrent', 'already', 'qBittorrent: ya tenía su usuario y contraseña.');
   }
   if (await ctx.isRunning('qbittorrent.exe')) {
@@ -124,7 +124,7 @@ export async function configureQbit({ creds, ctx, ours }) {
     await ctx.writeFile(file, qbitConfig({ downloads: ctx.folders.downloads, passwordHash: hash, username: creds.username, port }), 'utf8');
     await ctx.writeFile(qbitCategoriesPath(ctx.appData), qbitCategories(ctx.folders.downloads), { encoding: 'utf8', flag: 'wx' }).catch(() => {});
   } else {
-    await ctx.writeFile(file, iniSet(ini, 'Preferences', webUiEntries(creds.username, hash, port)), 'utf8');
+    await ctx.writeFile(file, webUiSet(ini, webUiEntries(creds.username, hash, port)), 'utf8');
   }
   return outcome('qbittorrent', 'done', 'qBittorrent: quedó con su usuario y contraseña propios, escuchando solo en esta PC.');
 }
