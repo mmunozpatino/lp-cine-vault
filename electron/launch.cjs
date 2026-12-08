@@ -147,16 +147,16 @@ function engineFailure(code, title, detail) {
 
 // --- Usuario y contraseña (las mismas reglas que valida el motor) ---
 
-const USER_PATTERN = /^[A-Za-z0-9._@-]{3,64}$/;
+const USER_PATTERN = /^[A-Za-z0-9._@-]{3,40}$/;
 
 function validateUser(user) {
-  if (!USER_PATTERN.test(String(user ?? ''))) return 'El usuario lleva de 3 a 64 letras, números o . _ - @';
+  if (!USER_PATTERN.test(String(user ?? ''))) return 'El usuario lleva de 3 a 40 letras, números o . _ - @';
   return null;
 }
 
 function validatePassword(password) {
   const length = String(password ?? '').length;
-  if (length < 6) return 'La contraseña lleva al menos 6 caracteres.';
+  if (length < 8) return 'La contraseña lleva al menos 8 caracteres.';
   if (length > 128) return 'La contraseña lleva como mucho 128 caracteres.';
   return null;
 }

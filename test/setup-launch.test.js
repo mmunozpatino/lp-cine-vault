@@ -120,15 +120,15 @@ describe('las líneas del motor', () => {
 });
 
 describe('usuario y contraseña (las reglas del contrato)', () => {
-  it('usuario de 3 a 64 letras, números o . _ - @', () => {
-    for (const ok of ['admin', 'ana.perez', 'a_b-c@d', 'abc', 'x'.repeat(64)]) assert.equal(validateUser(ok), null, ok);
-    for (const bad of ['', 'ab', 'x'.repeat(65), 'con espacio', 'ñandú', 'a/b', 'a:b']) assert.notEqual(validateUser(bad), null, bad);
+  it('usuario de 3 a 40 letras, números o . _ - @', () => {
+    for (const ok of ['admin', 'ana.perez', 'a_b-c@d', 'abc', 'x'.repeat(40)]) assert.equal(validateUser(ok), null, ok);
+    for (const bad of ['', 'ab', 'x'.repeat(41), 'con espacio', 'ñandú', 'a/b', 'a:b']) assert.notEqual(validateUser(bad), null, bad);
   });
 
-  it('contraseña de 6 a 128', () => {
-    assert.equal(validatePassword('seis66'), null);
+  it('contraseña de 8 a 128', () => {
+    assert.equal(validatePassword('ocho8888'), null);
     assert.equal(validatePassword('x'.repeat(128)), null);
-    assert.notEqual(validatePassword('cinco'), null);
+    assert.notEqual(validatePassword('siete77'), null);
     assert.notEqual(validatePassword('x'.repeat(129)), null);
   });
 });
