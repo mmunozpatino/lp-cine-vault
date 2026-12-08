@@ -202,7 +202,7 @@ async function handleApi(req, res, pathname) {
     if (pathname === '/api/library') return send(res, 200, LIBRARY);
     if (pathname === '/api/server-info') return send(res, 200, SERVER_INFO);
     if (pathname === '/api/bot/candidate') return send(res, 200, { candidate: null });
-    if (pathname === '/api/setup') return send(res, 200, { devices: [{ id: 'dev1', name: 'Celular de ejemplo', lastSeen: minutesAgo(12) }] });
+    if (pathname === '/api/setup') return send(res, 200, { devices: [{ id: 'dev1', name: 'Celular de ejemplo', createdAt: minutesAgo(12) }] });
     if (pathname === '/api/setup/detect') return send(res, 200, { servers: Object.fromEntries(['radarr', 'sonarr', 'prowlarr', 'bazarr', 'qbittorrent', 'jellyfin', 'seerr', 'bot', 'tailscale'].map((id) => [id, { running: true }])) });
     if (pathname === '/api/jellyfin') return send(res, 200, { configured: true, quickConnect: true, users: [{ id: 'u1', name: 'Usuario de ejemplo' }], devices: [{ id: 'x1', name: 'Tele de ejemplo', app: 'Jellyfin', user: 'Usuario de ejemplo' }], playing: [], activity: [] });
     return send(res, 404, { error: 'No existe' });

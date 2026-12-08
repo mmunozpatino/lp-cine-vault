@@ -51,7 +51,9 @@ export const DEFAULT_EXE_PATHS = {
 
 const PROCESS_LIST_SCRIPT =
   "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;" +
-  "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | Select-Object ProcessId,ParentProcessId,ExecutablePath,WorkingSetSize | ConvertTo-Json -Compress";
+  // Windows hides the path of a service's process from a normal user: those are found by the process id of the service.
+  "$s=@{};Get-CimInstance Win32_Service -Filter \"Name='Radarr' OR Name='Sonarr' OR Name='Prowlarr' OR Name='Bazarr'\" | ForEach-Object { if ($_.ProcessId) { $s[[string]$_.ProcessId]=$_.Name } };" +
+  "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,WorkingSetSize,@{n='Service';e={$s[[string]$_.ProcessId]}} | ConvertTo-Json -Compress";
 
 const bad = (status, error, code) => [status, { error, ...(code ? { code } : {}) }];
 const FEATURE_OFF = { error: 'Esa función está apagada en Settings → Programas y funciones', code: 'feature-off' };
@@ -87,7 +89,7 @@ export function readControlState(file) {
 
 /**
  * Adds up the processes by group. `processes` come from Windows: { ProcessId, ParentProcessId, ExecutablePath,
- * WorkingSetSize }. The service is this very process (and its supervisor, if it is the same executable); the app is every
+ * WorkingSetSize, Service }; `Service` is the Windows service it belongs to, whose child processes count too. The service is this very process (and its supervisor, if it is the same executable); the app is every
  * other process of "LP Cine Vault.exe"; each program is the sum of the processes whose executable path is exactly one of
  * its own.
  */
@@ -99,9 +101,30 @@ export function groupMemory(processes, { exePaths, pid, ppid, execPath, appExeNa
   let service = 0;
   let app = 0;
   const own = normalizePath(execPath);
-  for (const process of Array.isArray(processes) ? processes : []) {
+  const list = Array.isArray(processes) ? processes : [];
+  // Programs that run as a Windows service: their process and everything it started.
+  const owner = new Map();
+  for (const item of list) {
+    const id = String(item?.Service ?? '').toLowerCase();
+    if (Object.hasOwn(exePaths, id)) owner.set(Number(item.ProcessId), id);
+  }
+  for (let grew = owner.size > 0; grew; ) {
+    grew = false;
+    for (const item of list) {
+      const [child, parent] = [Number(item?.ProcessId), Number(item?.ParentProcessId)];
+      if (owner.has(child) || !owner.has(parent)) continue;
+      owner.set(child, owner.get(parent));
+      grew = true;
+    }
+  }
+  for (const process of list) {
     const bytes = Number(process?.WorkingSetSize);
     if (!Number.isFinite(bytes) || bytes < 0) continue;
+    const ownerId = owner.get(Number(process.ProcessId));
+    if (ownerId) {
+      add(ownerId, bytes);
+      continue;
+    }
     const file = normalizePath(process.ExecutablePath);
     if (!file) continue;
     if (baseName(file) === appExeName && file === own) {

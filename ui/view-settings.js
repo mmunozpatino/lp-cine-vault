@@ -38,6 +38,9 @@ function profileKey(group, profile) {
   return `${group}-${profile.name}`;
 }
 
+/** Only the profiles requests use: the one chosen by default and the Latino ones. Radarr's factory ones are noise here. */
+const usedProfiles = (list) => (list ?? []).filter((profile) => profile.usedByDefault || profile.minFormatScore);
+
 function createProfile() {
   const dot = h('span', { class: 'radio-dot', 'aria-hidden': 'true' });
   const name = h('span', { class: 'profile-name' });
@@ -63,8 +66,8 @@ function updateQualityCard(card) {
   const profiles = info?.profiles;
   setHidden(r.moviesBox, !profiles?.movies);
   setHidden(r.seriesBox, !profiles?.series);
-  syncList(r.movies, (profiles?.movies ?? []).map((profile) => ({ ...profile, key: profileKey('m', profile) })), (profile) => profile.key, createProfile, updateProfile);
-  syncList(r.series, (profiles?.series ?? []).map((profile) => ({ ...profile, key: profileKey('s', profile) })), (profile) => profile.key, createProfile, updateProfile);
+  syncList(r.movies, usedProfiles(profiles?.movies).map((profile) => ({ ...profile, key: profileKey('m', profile) })), (profile) => profile.key, createProfile, updateProfile);
+  syncList(r.series, usedProfiles(profiles?.series).map((profile) => ({ ...profile, key: profileKey('s', profile) })), (profile) => profile.key, createProfile, updateProfile);
   setHidden(r.caps, !info);
   const cap = (gb) => (typeof gb === 'number' ? `hasta ${number(gb, Number.isInteger(gb) ? 0 : 1)} GB` : 'sin dato');
   setText(r.movieCap, cap(info?.caps?.movieGb));
@@ -81,7 +84,12 @@ function buildFoldersCard() {
 
 function folderEntries(info) {
   const entries = [];
-  const add = (label, key, values) => (values ?? []).forEach((path, index) => entries.push({ key: `${key}-${index}`, label: values.length > 1 ? `${label} ${index + 1}` : label, path }));
+  const add = (label, key, values) => {
+    // Where new requests go; a library split in many folders only says how many more there are.
+    if (!values?.length) return;
+    const more = values.length - 1;
+    entries.push({ key, label: more ? `${label} (y ${more} carpeta${more === 1 ? '' : 's'} más)` : label, path: values[0] });
+  };
   add('Películas', 'm', info?.folders?.movies);
   add('Series', 's', info?.folders?.series);
   if (info?.folders?.downloads) add('Descargas', 'd', [info.folders.downloads]);
@@ -537,7 +545,7 @@ function buildSettings() {
   const advanced = isMobile
     ? null
     : h('a', { class: 'card advanced-link', href: '#avanzados' }, h('span', { class: 'advanced-text' }, h('strong', { text: 'Ajustes avanzados' }), h('span', { text: 'Ver todos los servicios, frenarlos o prenderlos y entrar al admin de cada uno' })), icon('chevron-right', 20));
-  const head = h('div', { class: 'page-head' }, h('div', { class: 'title-stack' }, h('h1', { class: 'settings-title', text: 'Ajustes' }), isMobile ? null : h('p', { class: 'muted', text: 'Lo que cambies acá, la app lo aplica sola en los programas de abajo.' })));
+  const head = h('div', { class: 'page-head' }, h('div', { class: 'title-stack' }, h('h1', { class: 'settings-title', text: 'Ajustes' }), isMobile ? null : h('p', { class: 'muted', text: 'Cómo está configurado tu servidor, en un solo lugar.' })));
   settingsNodes = { cards, version, back, subTitle, menu, menuRows, grid, head };
   const subHead = h('div', { class: 'sub-head' }, back, subTitle);
   settingsNodes.subHead = subHead;

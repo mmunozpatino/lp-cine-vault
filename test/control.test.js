@@ -76,6 +76,18 @@ describe('memoria', () => {
     );
   });
 
+  it('cuenta los programas que son servicios de Windows aunque no se vea su ruta, con lo que abrieron', () => {
+    const grouped = groupMemory(
+      [
+        { ProcessId: 51, ParentProcessId: 50, ExecutablePath: null, WorkingSetSize: 70 * MB, Service: null },
+        { ProcessId: 50, ParentProcessId: 4, ExecutablePath: null, WorkingSetSize: 5 * MB, Service: 'Radarr' },
+        { ProcessId: 60, ParentProcessId: 4, ExecutablePath: null, WorkingSetSize: 900 * MB, Service: null },
+      ],
+      { exePaths: paths, pid: 11, ppid: 10, execPath: 'C:\\x\\node.exe' },
+    );
+    assert.deepEqual(grouped.programs, [{ id: 'radarr', name: 'Radarr', bytes: 75 * MB }]);
+  });
+
   it('sin la app empaquetada (desarrollo), nada cuenta como "app"', () => {
     const node = 'C:\\Program Files\\nodejs\\node.exe';
     const grouped = groupMemory([{ ProcessId: 5, ParentProcessId: 1, ExecutablePath: node, WorkingSetSize: 80 * MB }], { exePaths: paths, pid: 5, ppid: 1, execPath: node });
