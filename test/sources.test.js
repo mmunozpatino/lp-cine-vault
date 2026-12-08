@@ -569,4 +569,17 @@ describe('describeFailure', () => {
     assert.doesNotMatch(describeFailure([{ errorMessage: 'wrong password' }], { account: false }), /cuenta/);
     assert.match(describeFailure(undefined), /No se pudo probar/);
   });
+
+  it('una contraseña mal no se confunde con que la fuente no responde', () => {
+    const said = 'Unable to connect to indexer, check the log for more details. Login failed: wrong password';
+    assert.match(describeFailure([{ errorMessage: said }], { account: true }), /cuenta/);
+    assert.match(describeFailure([{ errorMessage: 'Unable to connect to indexer. Connection refused' }], { account: true }), /no responde/);
+  });
+
+  it('una fuente abierta con filtros opcionales sigue siendo abierta', () => {
+    const names = ['uploader', 'audio_lang', 'group_id', 'apiurl', 'api-url'];
+    const entry = summarizeSchemaEntry({ definitionName: 'ejemplo', name: 'Fuente de ejemplo', protocol: 'torrent', privacy: 'public', capabilities: { categories: [{ id: 2000 }] }, fields: names.map((name) => ({ name, label: name, type: 'textbox' })) });
+    assert.equal(entry.account, false);
+    assert.deepEqual(entry.fields, []);
+  });
 });

@@ -95,7 +95,7 @@ export function createProwlarrClient({ config, readKey, fetchImpl = fetch }) {
 const categoryIds = (categories) => list(categories).flatMap((category) => [category?.id, ...list(category?.subCategories).map((sub) => sub?.id)]).filter((id) => Number.isInteger(id));
 
 // Datos de la fuente que no son de la cuenta: nunca se piden ni se mandan.
-const NOT_ACCOUNT = /^(baseurl|definitionfile|sort|vipexpiration|basesettings\..*|torrentbasesettings\..*|filter.*|.*filter)$/i;
+const NOT_ACCOUNT = /^(baseurl|definitionfile|sort|vipexpiration|basesettings\..*|torrentbasesettings\..*|filter.*|.*filter|uploader|.*_lang|group_id|thankyou|api-?url)$/i;
 
 const LABELS = {
   username: 'Usuario',
@@ -109,6 +109,10 @@ const LABELS = {
   useragent: 'User-Agent',
   email: 'Correo electrónico',
   uid: 'UID',
+  user: 'Usuario',
+  pass: 'Contraseña',
+  pin: 'PIN',
+  twofactorauthcode: 'Código de verificación en dos pasos',
 };
 const SECRET_NAMES = new Set(['password', 'apikey', 'passkey', 'cookie', '2facode', 'pid', 'rsskey', 'torrentpass', 'token', 'secret']);
 const normalizedName = (name) => String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -120,7 +124,7 @@ function accountField(raw) {
   return {
     name: text(raw.name, 80),
     label: LABELS[key] ?? (text(raw.label, 80) || text(raw.name, 80)),
-    secret: raw.type === 'password' || ['password', 'apiKey'].includes(raw.privacy) || SECRET_NAMES.has(key),
+    secret: raw.type === 'password' || ['password', 'apiKey'].includes(raw.privacy) || SECRET_NAMES.has(key) || /pass|token|pin$|2fa|twofactor|key$/.test(key),
     required: false,
   };
 }
@@ -174,9 +178,11 @@ const MESSAGES = {
 /** Elige uno de los mensajes de arriba según lo que dijo Prowlarr. Devuelve solo el texto fijo. */
 export function describeFailure(validation, { account = false } = {}) {
   const said = list(validation).map((entry) => `${entry?.propertyName ?? ''} ${entry?.errorMessage ?? ''}`).join(' ').toLowerCase();
+  // Prowlarr starts almost every failure with "Unable to connect to indexer", wrong passwords included: alone it says nothing.
+  const detail = said.replace(/https?:\/\/\S+/g, ' ').replace(/unable to connect to indexer[^.]*\.?/g, ' ');
   if (/cloudflare|captcha|ddos|just a moment|challenge|flaresolverr|cf-ray|anti-?bot/.test(said)) return MESSAGES.cloudflare;
+  if (account && /login|log in|username|password|credential|invalid(?!.*certificate)|incorrect|wrong|cookie|apikey|api key|passkey|unauthori[sz]ed|authenticat|forbidden|denied|\b40[13]\b|2fa|two.?factor/.test(detail)) return MESSAGES.account;
   if (/unable to connect|connect|timed? ?out|time-out|name or service|resolve|dns|refused|unreachable|no response|offline|unavailable|http 5\d\d|50\d|bad gateway|ssl|certificate/.test(said)) return MESSAGES.connection;
-  if (account && /login|log in|username|password|credential|invalid|incorrect|wrong|cookie|apikey|api key|passkey|unauthori[sz]ed|authenticat|forbidden|denied|\b40[13]\b|2fa|two.?factor/.test(said)) return MESSAGES.account;
   return account ? MESSAGES.genericAccount : MESSAGES.generic;
 }
 

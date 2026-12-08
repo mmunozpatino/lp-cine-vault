@@ -374,7 +374,7 @@ input[type='checkbox'], input[type='radio'] { width: 20px; min-height: 20px; hei
 .compact .pedir-close { display: inline-flex; position: absolute; top: 8px; right: 8px; }
 
 /* Fuentes */
-.src-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
+.src-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
 .src-panel { gap: 12px; padding: 20px 22px; border-radius: 12px; }
 .src-panel h2 { font-size: 17px; font-weight: 650; }
 .src-list { display: flex; flex-direction: column; }
@@ -384,7 +384,7 @@ input[type='checkbox'], input[type='radio'] { width: 20px; min-height: 20px; hei
 .src-note { font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
 .src-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .btn.icon-only { width: 40px; padding: 0; }
-.src-info { display: flex; gap: 12px; margin-top: auto; padding: 14px 16px; border-radius: 10px; border: 1px solid rgba(56, 169, 255, 0.25); background: rgba(56, 169, 255, 0.08); font-size: 13px; color: var(--text-2); }
+.src-info { display: flex; gap: 12px; padding: 14px 16px; border-radius: 10px; border: 1px solid rgba(56, 169, 255, 0.25); background: rgba(56, 169, 255, 0.08); font-size: 13px; color: var(--text-2); }
 .src-info svg { flex: none; margin-top: 1px; color: var(--blue); }
 .src-search { display: flex; }
 .src-search .search-box { min-height: 44px; border-radius: 10px; border-color: var(--border); background: #0f0f15; }
