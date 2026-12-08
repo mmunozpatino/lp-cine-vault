@@ -119,6 +119,7 @@ function updateButton(update, statusNode) {
 /** manual: la pidió la persona desde Ajustes, así que muestra el aviso aunque haya tocado "Más tarde". */
 async function checkForUpdate({ manual = false } = {}) {
   const update = await findUpdate();
+  if (update.state === 'current' || update.state === 'available') app.lastUpdateCheck = Date.now();
   let skipped = null;
   try {
     skipped = localStorage.getItem(SKIPPED_UPDATE_KEY);

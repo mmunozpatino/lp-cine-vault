@@ -214,6 +214,11 @@ function start() {
     if (!document.hidden) refresh();
   }, REFRESH_MS);
   applyRoute(false);
+  // El menú de la bandeja (app de Windows) pide "Buscar actualizaciones": abre Ajustes y hace lo mismo que el botón.
+  window.lpDesktop?.onCheckUpdates?.(() => {
+    goTo('ajustes', null);
+    setTimeout(() => settingsNodes?.version?.runCheck?.(), 400);
+  });
   if (!isPreview) {
     setTimeout(() => checkForUpdate().catch(() => {}), UPDATE_FIRST_MS);
     setInterval(() => checkForUpdate().catch(() => {}), UPDATE_EVERY_MS);

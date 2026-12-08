@@ -21,6 +21,7 @@ const app = {
   downloadsResult: null,
   power: 'idle', // Centro de control: 'idle', 'asking' o 'busy'
   update: null, // la actualización encontrada: { state, version, url, notes }
+  lastUpdateCheck: null, // cuándo se buscó por última vez (ms), sin contar los errores de red
   gateOpen: false,
 };
 

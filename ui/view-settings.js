@@ -482,8 +482,10 @@ async function removeDevice(device) {
 function buildVersionCard() {
   const title = h('h2', { text: 'Versión' });
   const news = h('div', { class: 'version-news' });
+  const available = h('div', { class: 'version-available' });
   const result = h('p', { class: 'update-result', role: 'status' });
-  const check = button('Buscar actualizaciones', async () => {
+  const last = h('p', { class: 'muted small-text', role: 'status' });
+  const runCheck = async () => {
     const label = check.querySelector('.btn-label');
     check.disabled = true;
     label.textContent = 'Buscando…';
@@ -491,9 +493,10 @@ function buildVersionCard() {
     const update = await checkForUpdate({ manual: true });
     check.disabled = false;
     label.textContent = 'Buscar actualizaciones';
+    renderAvailableUpdate(node);
+    setText(last, lastCheckText(app.lastUpdateCheck));
     if (update.state === 'available') {
-      const status = h('span', { class: 'update-status' });
-      result.replaceChildren(h('span', { text: `Hay una versión nueva: ${update.version}. ` }), updateButton(update, status), status);
+      result.textContent = '';
     } else if (update.state === 'current') {
       result.textContent = 'Ya tenés la última versión.';
     } else if (update.state === 'dev') {
@@ -501,16 +504,57 @@ function buildVersionCard() {
     } else {
       result.textContent = 'No se pudo consultar GitHub. Revisá la conexión a internet y probá de nuevo.';
     }
-  });
-  const node = h('section', { class: 'card settings-card version-card', id: 'card-version' }, title, news, h('div', { class: 'row' }, check, releasesLink()), result);
-  node.refs = { title, news, check, result };
+  };
+  const check = button('Buscar actualizaciones', runCheck);
+  // Desinstalar: solo en la app de la PC. Abre el desinstalador de Windows, que pregunta qué quitar antes de tocar nada.
+  const uninstall = typeof window.lpDesktop?.uninstall === 'function'
+    ? h(
+        'div',
+        { class: 'row' },
+        button('Desinstalar LP Cine Vault', async () => {
+          try {
+            await window.lpDesktop.uninstall();
+            result.textContent = 'Se abrió el desinstalador de Windows. Ahí elegís qué quitar; si cancelás, no se toca nada.';
+          } catch (error) {
+            result.textContent = error.message || 'No se pudo abrir el desinstalador.';
+          }
+        }, 'danger-outline'),
+        h('span', { class: 'muted small-text', text: 'Tus películas, series y descargas no se tocan.' }),
+      )
+    : null;
+  const node = h('section', { class: 'card settings-card version-card', id: 'card-version' }, title, news, available, h('div', { class: 'row' }, check, releasesLink()), result, last, uninstall);
+  node.refs = { title, news, available, check, result, last };
+  node.runCheck = runCheck;
+  node.availableKey = '';
   return node;
+}
+
+/** La versión nueva encontrada (al abrir, cada 6 horas o con el botón): su aviso y "Actualizar ahora" con el avance. */
+function renderAvailableUpdate(card) {
+  const update = app.update?.state === 'available' ? app.update : null;
+  const key = update?.version ?? '';
+  if (card.availableKey === key) return;
+  card.availableKey = key;
+  if (!update) {
+    card.refs.available.replaceChildren();
+    return;
+  }
+  const status = h('p', { class: 'update-status', role: 'status' });
+  const { titles, more } = update.notes;
+  card.refs.available.replaceChildren(
+    h('p', {}, h('strong', { text: `Hay una versión nueva: ${update.version}. ` })),
+    titles.length ? h('ul', {}, titles.map((item) => h('li', { text: item })), more ? h('li', { class: 'muted', text: `Y ${changeCount(more)} más` }) : null) : null,
+    h('div', { class: 'row' }, updateButton(update, status)),
+    status,
+  );
 }
 
 let versionShown = null;
 async function updateVersionCard(card) {
   const [info, versions] = await Promise.all([loadBuildInfo(), loadChangelog()]);
   const key = info?.version ?? 'dev';
+  setText(card.refs.last, info?.version ? lastCheckText(app.lastUpdateCheck) : '');
+  renderAvailableUpdate(card);
   if (versionShown === key) return;
   versionShown = key;
   setText(card.refs.title, info?.version ? `Versión ${info.version}` : 'Versión de desarrollo');

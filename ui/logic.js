@@ -722,6 +722,18 @@ function botSettingsText(bot) {
 // --- Versión: el último cartel de novedades que se muestra ---
 
 /** Novedades de la versión instalada, solo esa. null si no hay. */
+/** "Última comprobación: hace 5 minutos". `at` es un timestamp en ms, o null si todavía no se buscó. */
+function lastCheckText(at, now = Date.now()) {
+  if (!Number.isFinite(at)) return 'Todavía no se buscó en esta sesión.';
+  const minutes = Math.max(0, Math.floor((now - at) / 60000));
+  if (minutes < 1) return 'Última comprobación: hace un momento.';
+  if (minutes < 60) return `Última comprobación: hace ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}.`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Última comprobación: hace ${hours} ${hours === 1 ? 'hora' : 'horas'}.`;
+  const days = Math.floor(hours / 24);
+  return `Última comprobación: hace ${days} ${days === 1 ? 'día' : 'días'}.`;
+}
+
 function currentNews(versions, info) {
   const entry = versions.find((item) => item.version === info?.version);
   return entry?.changes.length ? entry : null;
