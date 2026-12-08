@@ -1,0 +1,724 @@
+// Lógica pura de la interfaz: textos, formatos y reglas a partir de los datos del servicio. Sin DOM ni red, para poder
+// probarla solo con Node (test/ui.test.js la carga como texto). Los scripts de la interfaz la comparten como globales.
+
+const NO_DATA = '—';
+
+
+// Programs and functions the user can choose (first-run wizard and Settings). The rules for what is actually on
+// live in the backend (FUNCTIONS in backend/server.js); `needs` here is only for the hint next to each option.
+const SERVER_CHOICES = [
+  { id: 'jellyfin', name: 'Jellyfin' },
+  { id: 'radarr', name: 'Radarr' },
+  { id: 'sonarr', name: 'Sonarr' },
+  { id: 'prowlarr', name: 'Prowlarr' },
+  { id: 'qbittorrent', name: 'qBittorrent' },
+  { id: 'bazarr', name: 'Bazarr' },
+  { id: 'seerr', name: 'Seerr' },
+  { id: 'bot', name: 'Bot de Telegram' },
+  { id: 'tailscale', name: 'Tailscale' },
+];
+
+const FUNCTION_CHOICES = [
+  { id: 'control', name: 'Prender y apagar programas', text: 'Los botones de cada programa y "Frenar todo" / "Prender todo".', needs: [], anyServer: true },
+  { id: 'downloads', name: 'Descargas', text: 'Qué se está bajando, en Pedidos.', needs: ['radarr', 'sonarr'] },
+  { id: 'pauseDownloads', name: 'Pausar y reanudar descargas', text: 'El botón de Pedidos que pausa las descargas.', needs: ['qbittorrent'], requires: ['downloads'] },
+  { id: 'manualImport', name: 'Importar a mano', text: 'Para descargas trabadas, solo en la app de la PC.', needs: ['radarr', 'sonarr'], requires: ['downloads'] },
+  { id: 'requests', name: 'Pedidos', text: 'Lo pedido que todavía no llegó, en Pedidos.', needs: ['seerr', 'radarr', 'sonarr', 'bot'] },
+  { id: 'deleteRequests', name: 'Borrar pedidos', text: 'La papelera, con la contraseña de administrador.', needs: ['radarr', 'sonarr'] },
+  { id: 'library', name: 'Biblioteca', text: 'Lo que ya llegó, en Inicio y en Pedidos.', needs: ['radarr', 'sonarr'] },
+  { id: 'jellyfin', name: 'Sección Jellyfin', text: 'Usuarios, dispositivos y acceso rápido, en Ajustes avanzados.', needs: ['jellyfin'] },
+  { id: 'storage', name: 'Discos', text: 'Cuánto espacio queda, en Inicio.', needs: [] },
+  { id: 'network', name: 'Red', text: 'La IP de la PC, en Inicio.', needs: [] },
+];
+
+// Without `features` (a PC backend older than this), everything counts as on.
+const functionOn = (features, id) => features?.enabled?.functions?.[id] !== false;
+const serverOn = (features, id) => features?.enabled?.servers?.[id] !== false;
+
+/** Why a chosen function stays off with this choice, or null. `choice` is { servers, functions } of booleans. */
+function functionBlockedReason(choice, id) {
+  const rule = FUNCTION_CHOICES.find((option) => option.id === id);
+  if (!rule) return null;
+  const missing = (rule.requires ?? []).filter((other) => choice.functions[other] === false || functionBlockedReason(choice, other));
+  if (missing.length) {
+    const names = missing.map((other) => FUNCTION_CHOICES.find((option) => option.id === other)?.name ?? other);
+    return 'Necesita ' + names.join(' y ');
+  }
+  if (rule.anyServer) return SERVER_CHOICES.some((server) => choice.servers[server.id] !== false) ? null : 'Necesita algún programa';
+  if (!rule.needs.length || rule.needs.some((server) => choice.servers[server] !== false)) return null;
+  const names = rule.needs.map((server) => SERVER_CHOICES.find((option) => option.id === server)?.name ?? server);
+  return 'Necesita ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' o ' + names.at(-1) : names[0]);
+}
+
+function featuresSummary(features) {
+  const servers = SERVER_CHOICES.filter((server) => serverOn(features, server.id)).length;
+  const functions = FUNCTION_CHOICES.filter((option) => functionOn(features, option.id)).length;
+  return `${servers} de ${SERVER_CHOICES.length} programas · ${functions} de ${FUNCTION_CHOICES.length} funciones`;
+}
+
+/** The choice as it was saved, or everything on. */
+function featureChoiceOf(features) {
+  const choice = { servers: {}, functions: {} };
+  for (const server of SERVER_CHOICES) choice.servers[server.id] = features?.selected?.servers?.[server.id] !== false;
+  for (const option of FUNCTION_CHOICES) choice.functions[option.id] = features?.selected?.functions?.[option.id] !== false;
+  return choice;
+}
+
+/**
+ * The wizard's starting choice from what the PC found: only the programs that are up, and every function except
+ * those left without what they need. Without a detection (it failed), everything on, as before.
+ */
+function featureChoiceFromDetection(features, detection) {
+  const choice = featureChoiceOf(features);
+  if (!detection?.servers) return choice;
+  for (const server of SERVER_CHOICES) choice.servers[server.id] = detection.servers[server.id]?.running === true;
+  // In order: a function that requires another comes after it.
+  for (const option of FUNCTION_CHOICES) if (functionBlockedReason(choice, option.id)) choice.functions[option.id] = false;
+  return choice;
+}
+
+/** Label next to each program in the wizard: { text, state }, or null without a detection. */
+function detectionTag(detection, id) {
+  const entry = detection?.servers?.[id];
+  if (!entry) return null;
+  if (entry.running) return { text: 'Encontrado', state: 'found' };
+  if (entry.installed) return { text: 'Instalado, no está corriendo', state: 'idle' };
+  return { text: 'No está corriendo', state: 'missing' };
+}
+
+/**
+ * What the PC app shows before anything else: 'features' (the wizard) while the choice was never saved, even with
+ * an administrator, then 'admin' if it is missing. Never on the phone, and not without `features` (older backend).
+ */
+function firstRunStep(status, mobile) {
+  if (mobile || !status) return null;
+  if (status.features && !status.features.configured) return 'features';
+  if (status.admin && !status.admin.configured) return 'admin';
+  return null;
+}
+
+const number = (value, digits) =>
+  value.toLocaleString('es-AR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+function formatBytes(bytes) {
+  if (typeof bytes !== 'number' || bytes < 0) return '?';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${number(value, unit === 0 || value >= 100 ? 0 : 1)} ${units[unit]}`;
+}
+
+/** Radarr y Sonarr mandan el tiempo como `hh:mm:ss` o `d.hh:mm:ss`. */
+function formatTimeLeft(text) {
+  const match = /^(?:(\d+)\.)?(\d{1,2}):(\d{2}):(\d{2})/.exec(text ?? '');
+  if (!match) return null;
+  const [days, hours, minutes] = match.slice(1, 4).map((value) => Number(value ?? 0));
+  if (days > 0) return `${days} d ${hours} h`;
+  if (hours > 0) return `${hours} h ${minutes} min`;
+  if (minutes > 0) return `${minutes} min`;
+  return 'menos de 1 min';
+}
+
+function isNewerVersion(latest, current) {
+  const parts = (text) => String(text ?? '').replace(/^v/, '').split('.').map((part) => Number.parseInt(part, 10) || 0);
+  const [a, b] = [parts(latest), parts(current)];
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    if ((a[index] ?? 0) !== (b[index] ?? 0)) return (a[index] ?? 0) > (b[index] ?? 0);
+  }
+  return false;
+}
+
+/** Descarga a mano de un archivo de una versión ("Descargar" o "Bajarla a mano"): se abre en el navegador. */
+function releaseDownloadUrl(tag, mobile) {
+  return `https://github.com/mmunozpatino/lp-cine-vault/releases/download/${tag}/${mobile ? 'LP-Cine-Vault.apk' : 'LP-Cine-Vault-Setup.exe'}`;
+}
+
+/** changelog.json (lo arma scripts/changelog.mjs) limpio: versiones válidas, de la más nueva a la más vieja. */
+function changelogVersions(data) {
+  const versions = Array.isArray(data?.versions) ? data.versions : [];
+  return versions
+    .filter((entry) => /^\d+\.\d+\.\d+$/.test(String(entry?.version)))
+    .map((entry) => ({
+      version: entry.version,
+      date: typeof entry.date === 'string' ? entry.date : null,
+      changes: (Array.isArray(entry.changes) ? entry.changes : [])
+        .filter((change) => typeof change?.title === 'string' && change.title.trim())
+        .map((change) => ({ title: change.title.trim(), body: typeof change.body === 'string' ? change.body.trim() : '' })),
+    }))
+    .sort((a, b) => (isNewerVersion(a.version, b.version) ? -1 : isNewerVersion(b.version, a.version) ? 1 : 0));
+}
+
+/**
+ * Qué versiones contar al abrir la app. Sin versión propia (desarrollo), ninguna. Sin versión vista, solo la
+ * actual: no se distingue una instalación nueva de una actualización desde una versión sin novedades, y una
+ * sola versión es corta. Si no, las posteriores a la última vista, hasta la propia. Las sin cambios no cuentan.
+ */
+function newsToShow(versions, current, lastSeen) {
+  if (!current) return [];
+  if (lastSeen && !isNewerVersion(current, lastSeen)) return [];
+  return versions.filter(
+    (entry) =>
+      entry.changes.length &&
+      !isNewerVersion(entry.version, current) &&
+      (lastSeen ? isNewerVersion(entry.version, lastSeen) : entry.version === current),
+  );
+}
+
+/** Título del diálogo según cuántas versiones junta. */
+function newsTitle(versions) {
+  if (versions.length === 1) return 'Novedades de la versión ' + versions[0].version;
+  return 'Novedades desde la versión ' + versions[versions.length - 1].version;
+}
+
+const changeCount = (count) => (count === 1 ? '1 cambio' : count + ' cambios');
+
+/** "2026-11-07" -> "7 de nov de 2026", como el reloj. La fecha es del commit, sin hora: se lee en UTC para no correrla un día. */
+function changelogDate(text) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text ?? '');
+  if (!match) return null;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return date.toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** Los títulos de los cambios en el texto de una release de GitHub: las líneas que empiezan con "- ". */
+function releaseTitles(body, max = 4) {
+  const titles = String(body ?? '')
+    .split(/\r?\n/)
+    .filter((line) => /^[-*] \S/.test(line))
+    .map((line) => line.slice(2).replace(/\*\*|__|`/g, '').trim())
+    .filter(Boolean);
+  return { titles: titles.slice(0, max), more: Math.max(0, titles.length - max) };
+}
+
+/** Qué ícono lleva un dispositivo emparejado. El backend solo guarda el nombre: se adivina por él, y si no dice nada, genérico. */
+function deviceKind(name) {
+  const text = String(name ?? '').toLowerCase();
+  if (/tablet|tableta|\btab\b|ipad/.test(text)) return 'tablet';
+  if (/android|\bcelu|\bcel\b|tel[eé]fono|phone|pixel|samsung|galaxy|motorola|\bmoto\b|xiaomi|redmi/.test(text)) return 'android';
+  return 'other';
+}
+
+// Library: idiomas como los mandan Radarr, Sonarr y Bazarr (nombre en inglés o código ISO de 2 o 3 letras).
+const LANGUAGE_NAMES = {
+  english: 'Inglés', eng: 'Inglés', en: 'Inglés',
+  spanish: 'Español', spa: 'Español', es: 'Español',
+  latino: 'Español latino', 'spanish (latino)': 'Español latino', 'spanish latino': 'Español latino', lat: 'Español latino',
+  french: 'Francés', fre: 'Francés', fra: 'Francés', fr: 'Francés',
+  german: 'Alemán', ger: 'Alemán', deu: 'Alemán', de: 'Alemán',
+  italian: 'Italiano', ita: 'Italiano', it: 'Italiano',
+  portuguese: 'Portugués', por: 'Portugués', pt: 'Portugués', 'portuguese (brazil)': 'Portugués de Brasil', pob: 'Portugués de Brasil',
+  japanese: 'Japonés', jpn: 'Japonés', ja: 'Japonés',
+  korean: 'Coreano', kor: 'Coreano', ko: 'Coreano',
+  chinese: 'Chino', chi: 'Chino', zho: 'Chino', zh: 'Chino',
+  russian: 'Ruso', rus: 'Ruso', ru: 'Ruso',
+  dutch: 'Neerlandés', dut: 'Neerlandés', nld: 'Neerlandés', nl: 'Neerlandés',
+  swedish: 'Sueco', swe: 'Sueco', danish: 'Danés', dan: 'Danés', norwegian: 'Noruego', nor: 'Noruego',
+  finnish: 'Finés', fin: 'Finés', polish: 'Polaco', pol: 'Polaco', turkish: 'Turco', tur: 'Turco',
+  arabic: 'Árabe', ara: 'Árabe', hindi: 'Hindi', hin: 'Hindi', catalan: 'Catalán', cat: 'Catalán',
+};
+
+/** "Inglés" para "English", "eng" o "en". Lo que no se conoce queda como vino; "und" o vacío, null. */
+function languageName(value) {
+  const text = String(value ?? '').trim();
+  if (!text || /^(und|unknown|original)$/i.test(text)) return null;
+  return LANGUAGE_NAMES[text.toLowerCase()] ?? text;
+}
+
+/** Una lista de idiomas sin repetir, ya en español. */
+const languageList = (values) => [...new Set((values ?? []).map(languageName).filter(Boolean))];
+
+/** Para buscar sin importar mayúsculas ni tildes: "Amélie" se encuentra con "amelie". */
+const searchText = (text) =>
+  String(text ?? '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .trim();
+
+/** Si un título de Library coincide con lo que se busca: cada palabra tiene que estar en el título o el año. */
+function matchesLibrarySearch(entry, query) {
+  const words = searchText(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const haystack = searchText(`${entry.title} ${entry.year ?? ''}`);
+  return words.every((word) => haystack.includes(word));
+}
+
+const episodeCode = (episode) => `T${String(episode.season ?? 0).padStart(2, '0')}E${String(episode.episode ?? 0).padStart(2, '0')}`;
+
+/** "T01E01 y T01E02", "T02 · 6 capítulos" o "3 temporadas · 50 capítulos". */
+function episodesLabel(entry) {
+  const list = entry.episodeList ?? [];
+  if (list.length && list.length <= 2) return list.map(episodeCode).join(' y ');
+  const count = entry.episodes ?? list.length;
+  const chapters = count === 1 ? '1 capítulo' : `${count} capítulos`;
+  const seasons = entry.seasons ?? [];
+  if (seasons.length === 1) return `T${String(seasons[0]).padStart(2, '0')} · ${chapters}`;
+  if (seasons.length > 1) return `${seasons.length} temporadas · ${chapters}`;
+  return chapters;
+}
+
+/** "18 nov", o "18 de nov de 2025" si es de otro año. */
+function arrivalDate(iso, now = Date.now()) {
+  const date = iso ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) return NO_DATA;
+  const options = { day: 'numeric', month: 'short' };
+  if (date.getFullYear() !== new Date(now).getFullYear()) options.year = 'numeric';
+  return date.toLocaleDateString('es-AR', options);
+}
+
+/** Lo que dice la tarjeta debajo del título: tipo, capítulos, llegada, tamaño, calidad e idioma. */
+function libraryFacts(entry, recent = false, now = Date.now()) {
+  const facts = [entry.kind === 'tv' ? 'Serie' : 'Película'];
+  if (entry.kind === 'tv') facts.push(episodesLabel(entry));
+  facts.push(`llegó ${arrivalDate(recent ? entry.arrivedAt : entry.addedAt, now)}`);
+  if (typeof entry.sizeBytes === 'number' && entry.sizeBytes > 0) facts.push(formatBytes(entry.sizeBytes));
+  if (entry.quality) facts.push(entry.quality);
+  const languages = languageList(entry.languages);
+  if (languages.length) facts.push(languages.join(', '));
+  return facts.join(' · ');
+}
+
+/**
+ * La web de Jellyfin para ese título, en la dirección `base` que esté usando la app. Si Jellyfin no lo tiene o no hay
+ * clave para buscarlo, abre su búsqueda con el título.
+ */
+function jellyfinItemUrl(base, entry, serverId) {
+  const id = /^[a-f0-9]{32}$/i.test(entry.jellyfinId ?? '') ? entry.jellyfinId : null;
+  if (id && serverId) return `${base}/web/#/details?id=${id}&serverId=${encodeURIComponent(serverId)}`;
+  return `${base}/web/#/search?query=${encodeURIComponent(entry.title ?? '')}`;
+}
+
+/** Subtítulos de Bazarr en una línea: "Español (externo), Inglés (en 2 de 3)". */
+function subtitlesText(subtitles) {
+  if (!subtitles) return null;
+  if (!subtitles.ok) return subtitles.error ?? 'Bazarr no respondió: no se pueden ver los subtítulos';
+  if (!subtitles.languages?.length) return 'Ninguno según Bazarr';
+  return subtitles.languages
+    .map((language) => {
+      const notes = [];
+      if (language.forced) notes.push('forzados');
+      if (subtitles.of > 1 && language.count < subtitles.of) notes.push(`en ${language.count} de ${subtitles.of}`);
+      if (!language.external) notes.push('dentro del archivo');
+      const name = languageName(language.code) ?? languageName(language.name) ?? '?';
+      return notes.length ? `${name} (${notes.join(', ')})` : name;
+    })
+    .join(', ');
+}
+
+// Updating Radarr, Sonarr and Prowlarr with their own updater: the PC asks for it and follows it.
+const UPDATE_RUNNING = ['checking', 'updating', 'restarting', 'starting'];
+
+
+/** Short version for the button: 7.0.3.10918 → 7.0.3. */
+const shortVersion = (version) => String(version ?? '').split('.').slice(0, 3).join('.');
+
+const isUpdateRunning = (job) => Boolean(job) && UPDATE_RUNNING.includes(job.phase);
+
+const updateButtonLabel = (update, running = false) => (running ? 'Actualizando…' : `Actualizar a ${shortVersion(update.latest)}`);
+
+/** The line on the card about the new version. */
+function updateNote(update) {
+  if (!update) return null;
+  const note = `Versión nueva: ${update.latest} (tenés ${update.current})`;
+  return update.canInstall ? note : `${note}. ${update.reason}`;
+}
+
+/** The confirmation before updating. A new major version can change things, so it says so. */
+function updateQuestion(part) {
+  const { current, latest, major } = part.update;
+  const lines = [
+    `¿Actualizar ${part.name} a la versión ${latest}?`,
+    `Se va a frenar ${part.name} un momento, se actualiza y vuelve a prender solo. Tenés la ${current}.`,
+  ];
+  if (major) {
+    const from = String(current).split('.')[0];
+    const to = String(latest).split('.')[0];
+    lines.push(`Es una versión grande (de la ${from} a la ${to}): puede traer cambios en su pantalla o su configuración. Por eso ${part.name} no la instala solo.`);
+  }
+  return lines.join('\n\n');
+}
+
+/** Color of the update line: still going, done or failed. */
+const updateTone = (job) => (isUpdateRunning(job) ? 'progress' : job?.ok ? 'ok' : 'failed');
+
+/** The notices of a part: the plain ones, and the one with a "Solucionar" button (download folder), if any. */
+function splitPartIssues(issues) {
+  const list = Array.isArray(issues) ? issues : [];
+  return {
+    plain: list.filter((issue) => issue.fix !== 'downloadFolder').map((issue) => issue.message),
+    folderFix: list.find((issue) => issue.fix === 'downloadFolder') ?? null,
+  };
+}
+
+/** What "Solucionar" does, said before doing it. On the phone, the permission is left for the PC. */
+function folderFixIntro(name, mobile) {
+  const steps = [
+    `Le pido a ${name} que revise de nuevo: después de prender o actualizar, el aviso suele ser pasajero.`,
+    'Si sigue y falta la carpeta de descargas de qBittorrent, la creo (solo dentro de la carpeta de descargas).',
+    mobile
+      ? 'Si todavía sigue, hay que darle permiso a la carpeta desde la app de la PC, porque Windows pide permiso de administrador.'
+      : `Si todavía sigue, te explico qué permiso falta y, si aceptás, se lo doy a la cuenta del servicio ${name} solo sobre esa carpeta (Windows pide permiso de administrador).`,
+  ];
+  return { title: `${name} no ve la carpeta de descargas`, steps, note: 'Nunca se toca la biblioteca.' };
+}
+
+// --- Programas: qué hace cada uno, su logo y cómo se cuenta su estado ---
+
+/** Las tarjetas de Ajustes avanzados, en orden. El logo es un archivo de ui/logos. */
+const PART_INFO = {
+  jellyfin: { name: 'Jellyfin', what: 'Reproduce tus películas y series', logo: 'logos/jellyfin.svg' },
+  radarr: { name: 'Radarr', what: 'Busca y baja películas', logo: 'logos/radarr.svg' },
+  sonarr: { name: 'Sonarr', what: 'Busca y baja series', logo: 'logos/sonarr.svg' },
+  prowlarr: { name: 'Prowlarr', what: 'Busca en las fuentes que elegiste', logo: 'logos/prowlarr.svg' },
+  qbittorrent: { name: 'qBittorrent', what: 'Hace las descargas', logo: 'logos/qbittorrent.svg' },
+  bazarr: { name: 'Bazarr', what: 'Agrega los subtítulos', logo: 'logos/bazarr.png' },
+  bot: { name: 'Bot de Telegram', what: 'Recibe pedidos por Telegram', logo: 'logos/bot.svg', noWeb: 'No tiene admin: se maneja desde Ajustes.' },
+  tailscale: { name: 'Tailscale', what: 'Te conecta cuando estás fuera de casa', logo: 'logos/tailscale.svg', noWeb: 'Se maneja desde su propio programa.' },
+};
+const ADVANCED_ORDER = ['jellyfin', 'radarr', 'sonarr', 'prowlarr', 'qbittorrent', 'bazarr', 'bot', 'tailscale'];
+
+/** Los que tienen su propia pantalla web (los demás no). */
+const HAS_ADMIN_WEB = ['jellyfin', 'radarr', 'sonarr', 'prowlarr', 'qbittorrent', 'bazarr'];
+
+const BOT_STATE_TEXT = {
+  ok: 'Bot conectado, funciona mientras la PC está prendida',
+  starting: 'Conectando con Telegram…',
+  offline: 'El bot no llega a Telegram. Sigue intentando solo.',
+  'other-pc': 'Otro programa está usando este mismo bot. Apagá el otro para que este funcione.',
+  webhook: 'Ese bot ya usa un buzón (webhook). Creá uno nuevo con @BotFather.',
+  token: 'Telegram no acepta el token del bot. Cargalo de nuevo.',
+  failed: 'El bot no pudo prenderse.',
+  off: 'Bot apagado',
+};
+
+/** 'ok', 'warning', 'error' o 'down' para el estado del bot incluido. */
+function botLevel(state) {
+  if (state === 'ok' || state === 'starting') return 'ok';
+  if (state === 'offline' || state === 'other-pc') return 'warning';
+  if (state === 'webhook' || state === 'token' || state === 'failed') return 'error';
+  return 'down';
+}
+
+/** True si el bot incluido en la app es el que está en uso (configurado y prendido). */
+const includedBotOn = (bot) => Boolean(bot?.enabled);
+
+/**
+ * Los programas tal como los ve la interfaz. Con el bot incluido prendido, la tarjeta del bot es la de ese bot (y no la del
+ * programa instalado, que lo vería apagado aunque ande); si no, es la de siempre. `service` trae desde cuándo anda.
+ */
+function effectiveParts(parts, { bot = null, service = null, features = null } = {}) {
+  const list = Array.isArray(parts) ? parts : [];
+  if (!includedBotOn(bot) || !serverOn(features, 'bot')) return list;
+  const original = list.find((part) => part.id === 'bot');
+  const module = service?.modules?.find((item) => item.name === 'bot');
+  const control = original ? original.control : functionOn(features, 'control') ? { kind: 'program', bulk: true } : null;
+  const included = {
+    id: 'bot',
+    name: 'Bot de Telegram',
+    state: botLevel(bot.state),
+    port: null,
+    startedAt: module?.since ?? null,
+    version: null,
+    detail: BOT_STATE_TEXT[bot.state] ?? null,
+    issues: [],
+    included: true,
+    control: control ? { ...control, stopWarning: 'El bot de Telegram deja de atender pedidos hasta que lo prendas.' } : null,
+  };
+  return original ? list.map((part) => (part.id === 'bot' ? included : part)) : [...list, included];
+}
+
+/** Lo que se frenó a propósito y sigue frenado: "Todo frenado" solo si de verdad no anda nada de lo que se frenó. */
+function isAllStopped(control, parts, bot) {
+  if (!control?.allStopped) return false;
+  return (control.stoppedIds ?? []).every((id) => {
+    if (id === 'bot-included') return !includedBotOn(bot);
+    const part = (parts ?? []).find((item) => item.id === id);
+    return !part || part.state === 'down';
+  });
+}
+
+/** "prendido hace 3 días", "prendido hace unos minutos" o "sin actividad". */
+function uptimeText(part, now = Date.now()) {
+  if (part.state === 'down') return 'sin actividad';
+  const started = part.startedAt ? new Date(part.startedAt).getTime() : NaN;
+  if (!Number.isFinite(started) || started > now) return 'prendido';
+  const minutes = Math.floor((now - started) / 60000);
+  if (minutes < 2) return 'prendido hace un momento';
+  if (minutes < 60) return `prendido hace ${minutes} minutos`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? 'prendido hace 1 hora' : `prendido hace ${hours} horas`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? 'prendido hace 1 día' : `prendido hace ${days} días`;
+}
+
+/** Resumen de Ajustes avanzados: "Todo prendido", "Todo frenado" o "5 de 8 prendidos". */
+function advancedSummary(parts) {
+  const shown = parts.filter((part) => ADVANCED_ORDER.includes(part.id));
+  const on = shown.filter((part) => part.state !== 'down').length;
+  if (!shown.length) return '';
+  if (on === shown.length) return 'Todo prendido';
+  if (on === 0) return 'Todo frenado';
+  return `${on} de ${shown.length} prendidos`;
+}
+
+/** Estado en palabras para la tarjeta: Prendido, Frenado o con avisos. */
+function partStateLabel(part) {
+  if (part.state === 'down') return part.id === 'tailscale' ? 'Desconectado' : 'Frenado';
+  if (part.state === 'warning') return 'Prendido, con avisos';
+  if (part.state === 'error') return 'Sin datos';
+  return part.id === 'tailscale' ? 'Conectado' : 'Prendido';
+}
+
+// --- Semáforo de Inicio ---
+// Una sola regla, sin DOM: de los datos que ya trae la app sale un nivel (ok, warning, down, stopped o wait), el texto y, si
+// hay algo útil para hacer, qué hace "Solucionar" (`fix`). Un programa que no se eligió no está en la lista, y uno que se
+// frenó a propósito (desde la app) no es un problema.
+
+const DOWNLOAD_FOLDER_TEXT = {
+  radarr: 'Las películas no se pueden guardar',
+  sonarr: 'Las series no se pueden guardar',
+};
+
+/**
+ * Los problemas, del más urgente al menos. Cada uno es { text, fix } con fix = null o
+ * { kind: 'folder-fix' | 'start-part' | 'bot-restart' | 'open-settings', id? }.
+ */
+function homeProblems({ status, control = null, bot = null, service = null, features = null }) {
+  const problems = [];
+  const parts = effectiveParts(status?.parts, { bot, service, features });
+  const onPurpose = new Set(control?.stoppedIds ?? []);
+  for (const part of parts) {
+    if (part.state === 'down' || part.id === 'tailscale') continue;
+    if ((part.issues ?? []).some((issue) => issue.fix === 'downloadFolder') && DOWNLOAD_FOLDER_TEXT[part.id]) {
+      problems.push({ text: DOWNLOAD_FOLDER_TEXT[part.id], fix: { kind: 'folder-fix', id: part.id } });
+    }
+  }
+  for (const part of parts) {
+    if (part.id === 'tailscale') continue; // Desconectado no es una falla: puede ser a propósito.
+    if (part.state !== 'down' && part.state !== 'error') continue;
+    if (part.included) continue; // Lo del bot incluido se cuenta abajo, con su propio texto.
+    if (onPurpose.has(part.id)) continue;
+    const name = part.name ?? PART_INFO[part.id]?.name ?? part.id;
+    if (part.state === 'error') problems.push({ text: `No pude comprobar ${name}`, fix: null });
+    else problems.push({ text: `${name} no responde`, fix: part.control ? { kind: 'start-part', id: part.id } : null });
+  }
+  if (includedBotOn(bot) && serverOn(features, 'bot') && !onPurpose.has('bot-included')) {
+    const moduleFailed = service?.modules?.find((item) => item.name === 'bot')?.state === 'failed';
+    if (bot.state === 'failed' || moduleFailed) problems.push({ text: 'El bot de Telegram no pudo arrancar', fix: { kind: 'bot-restart' } });
+    else if (bot.state === 'token') problems.push({ text: 'Telegram no acepta el token del bot', fix: { kind: 'open-settings' } });
+    else if (bot.state === 'webhook') problems.push({ text: 'El bot de Telegram ya usa otro buzón', fix: { kind: 'open-settings' } });
+    else if (bot.state === 'other-pc') problems.push({ text: 'Otro programa está usando el bot de Telegram', fix: { kind: 'open-settings' } });
+  }
+  const low = (status?.disks?.items ?? []).filter((disk) => disk.low);
+  for (const disk of low) problems.push({ text: `Queda poco espacio en ${disk.id}`, fix: null });
+  return problems;
+}
+
+/**
+ * { level, text, fix }. `reachable` es si el servicio respondió la última vez. Con `status` nulo y `reachable` verdadero, todavía
+ * se está conectando.
+ */
+function homeStatus({ reachable = true, status = null, control = null, bot = null, service = null, features = null } = {}) {
+  if (!reachable) return { level: 'down', text: 'El servidor no responde', fix: { kind: 'retry-server' } };
+  if (!status) return { level: 'wait', text: 'Conectando con la PC…', fix: null };
+  const parts = effectiveParts(status.parts, { bot, service, features });
+  if (isAllStopped(control, parts, bot)) return { level: 'stopped', text: 'Todo frenado', fix: null };
+  const problems = homeProblems({ status, control, bot, service, features });
+  if (!problems.length) return { level: 'ok', text: 'Todo anda', fix: null };
+  const [first, ...rest] = problems;
+  const more = rest.length ? ` · y ${rest.length === 1 ? '1 más' : `${rest.length} más`}` : '';
+  return { level: 'warning', text: first.text + more, fix: first.fix };
+}
+
+// --- Pedidos ---
+
+const ORDER_TABS = [
+  ['all', 'Todos'],
+  ['pend', 'Pendientes'],
+  ['down', 'Bajando'],
+  ['ready', 'Listas'],
+  ['bad', 'Con problema'],
+];
+
+const GROUP_COLOR = { pend: 'gold', down: 'blue', ready: 'green', bad: 'yellow', paused: 'grey' };
+
+const kindLabel = (kind) => (kind === 'tv' ? 'Serie' : 'Película');
+
+/** "hoy", "ayer" o "hace 4 días", y vacío si no hay fecha. */
+function agoDays(iso, now = Date.now()) {
+  const time = iso ? new Date(iso).getTime() : NaN;
+  if (!Number.isFinite(time)) return '';
+  const days = Math.floor((startOfDay(now) - startOfDay(time)) / 86400000);
+  if (days <= 0) return 'hoy';
+  if (days === 1) return 'ayer';
+  return `hace ${days} días`;
+}
+
+function startOfDay(time) {
+  const date = new Date(time);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+}
+
+const capitalize = (text) => (text ? text[0].toUpperCase() + text.slice(1) : text);
+
+/** Cuánto hace que llegó algo: "Hoy", "Ayer", "Hace 3 días". */
+const arrivedLabel = (iso, now = Date.now()) => capitalize(agoDays(iso, now));
+
+function downloadRow(item, { paused, canImport, canDelete }) {
+  const pct = item.progress === null || item.progress === undefined ? null : Math.round(item.progress * 100);
+  const title = item.subtitle ? `${item.title} · ${item.subtitle}` : item.title;
+  const meta = [kindLabel(item.mediaType), item.quality].filter(Boolean).join(' · ');
+  const left = formatTimeLeft(item.timeLeft);
+  const problem = item.problems?.[0] ?? null;
+  const actions = [];
+  const blocked = item.trackedState === 'importBlocked';
+  if (blocked && canImport && item.downloadId) actions.push({ type: 'import', label: 'Importar…', item });
+  if (canDelete && item.tmdbId) actions.push({ type: 'cancel', label: 'Cancelar', id: `cola-${item.mediaType}-${item.tmdbId}`, title });
+  const row = { key: `d-${item.id}`, title, meta, progress: item.progress ?? null, actions, source: 'download' };
+  const failed = item.status === 'failed' || ['failed', 'failedPending'].includes(item.trackedState) || item.trackedStatus === 'error';
+  if (blocked) return { ...row, group: 'bad', color: GROUP_COLOR.bad, state: 'Importación trabada', note: problem ?? 'No se pudo pasar a la biblioteca: hay que importarla a mano.' };
+  if (failed) return { ...row, group: 'bad', color: GROUP_COLOR.bad, state: 'Falló', note: problem ?? 'La descarga falló.' };
+  if (item.trackedStatus === 'warning' && problem) return { ...row, group: 'bad', color: GROUP_COLOR.bad, state: 'Con problema', note: problem };
+  if (paused || item.status === 'paused') return { ...row, group: 'down', color: GROUP_COLOR.paused, state: 'En pausa', note: 'Sigue cuando reanudes las descargas.' };
+  if (item.status === 'queued' || item.status === 'delay') return { ...row, group: 'down', color: GROUP_COLOR.down, state: 'En cola', note: 'Espera su turno.' };
+  if (['importPending', 'importing'].includes(item.trackedState)) return { ...row, group: 'down', color: GROUP_COLOR.down, state: 'Pasando a la biblioteca', note: 'Ya se bajó, falta importarla.' };
+  const note = left ? `Faltan ${left}` : typeof item.leftBytes === 'number' ? `Faltan ${formatBytes(item.leftBytes)}` : 'Bajando';
+  return { ...row, group: 'down', color: GROUP_COLOR.down, state: pct === null ? 'Bajando' : `Bajando ${pct}%`, note };
+}
+
+const REQUEST_STATE = {
+  approval: { group: 'pend', state: 'Espera aprobación', note: 'Todavía no se aprobó el pedido.' },
+  approved: { group: 'pend', state: 'Pendiente', note: 'Todavía no empezó a bajar.' },
+  notGrabbed: { group: 'pend', state: 'Pendiente', note: 'Todavía no está en tus fuentes. Se vuelve a buscar solo.' },
+  notReleased: { group: 'pend', state: 'Pendiente', note: 'Todavía no salió.' },
+  waiting: { group: 'pend', state: 'En el buzón', note: 'Espera que la PC lo tome.' },
+  failed: { group: 'bad', state: 'Falló', note: 'No se pudo pedir. Probá cancelarlo y pedirlo de nuevo.' },
+};
+
+function requestRow(request, { canDelete, now }) {
+  const known = REQUEST_STATE[request.status] ?? { group: 'pend', state: 'Pendiente', note: 'En proceso.' };
+  const origin = request.origin === 'seerr' ? 'Seerr' : 'Telegram';
+  const when = agoDays(request.createdAt, now);
+  const title = request.year ? `${request.title} (${request.year})` : request.title;
+  const seasons = request.seasons?.length ? ` · ${request.seasons.length === 1 ? 'temporada' : 'temporadas'} ${request.seasons.join(', ')}` : '';
+  return {
+    key: `r-${request.id}`,
+    group: known.group,
+    color: GROUP_COLOR[known.group],
+    title,
+    meta: [`${kindLabel(request.kind)}${seasons}`, `pedida por ${origin}`, when].filter(Boolean).join(' · '),
+    state: known.state,
+    progress: known.group === 'bad' ? 1 : 0,
+    note: known.note,
+    actions: canDelete ? [{ type: 'cancel', label: 'Cancelar', id: String(request.id), title }] : [],
+    source: 'request',
+  };
+}
+
+function readyRow(entry, { canDelete, now }) {
+  const seasons = entry.kind === 'tv' && entry.seasons?.length === 1 ? ` · T${String(entry.seasons[0]).padStart(2, '0')}` : '';
+  const title = `${entry.title}${entry.year ? ` (${entry.year})` : ''}${seasons}`;
+  return {
+    key: `l-${entry.key}`,
+    group: 'ready',
+    color: GROUP_COLOR.ready,
+    title,
+    meta: [kindLabel(entry.kind), entry.quality, `llegó ${agoDays(entry.arrivedAt, now) || arrivalDate(entry.arrivedAt, now)}`].filter(Boolean).join(' · '),
+    state: 'Lista',
+    progress: 1,
+    note: 'Ya está en Jellyfin',
+    actions: canDelete && entry.deletable && entry.deleteId ? [{ type: 'delete', label: 'Borrar', id: entry.deleteId, title }] : [],
+    source: 'library',
+    posterPath: entry.posterPath ?? null,
+  };
+}
+
+/** Todas las filas de Pedidos con lo que hoy sirve el servicio: descargas, esperas, buzón y lo que ya llegó. */
+function buildOrderRows({ status = null, library = null, features = null, isMobile = false, now = Date.now() } = {}) {
+  const canDelete = functionOn(features, 'deleteRequests');
+  const canImport = !isMobile && functionOn(features, 'manualImport');
+  const rows = [];
+  for (const item of status?.downloads?.items ?? []) rows.push(downloadRow(item, { paused: Boolean(status?.paused), canImport, canDelete }));
+  if (status?.requests && !status.requests.error) for (const request of status.requests.items ?? []) rows.push(requestRow(request, { canDelete, now }));
+  for (const entry of library?.recent ?? []) rows.push(readyRow(entry, { canDelete, now }));
+  return rows;
+}
+
+function orderCounts(rows) {
+  const counts = { all: rows.length, pend: 0, down: 0, ready: 0, bad: 0 };
+  for (const row of rows) counts[row.group] += 1;
+  return counts;
+}
+
+const filterOrders = (rows, tab) => (tab === 'all' ? rows : rows.filter((row) => row.group === tab));
+
+/** Lo que se ve en "Pedidos en curso" de Inicio: lo que baja, espera o tiene problema, no lo que ya llegó. */
+const ongoingOrders = (rows, max) => rows.filter((row) => row.group !== 'ready').slice(0, max);
+
+/** "Llegó a Jellyfin": los más nuevos, con cuándo llegaron. */
+function recentArrivals(library, max, now = Date.now()) {
+  return (library?.recent ?? []).slice(0, max).map((entry) => {
+    const season = entry.kind === 'tv' && entry.seasons?.length === 1 ? ` · T${entry.seasons[0]}` : '';
+    return { key: entry.key, title: `${entry.title}${entry.year && entry.kind !== 'tv' ? ` (${entry.year})` : ''}${season}`, when: arrivedLabel(entry.arrivedAt, now), posterPath: entry.posterPath ?? null };
+  });
+}
+
+/** Un afiche de TMDB, solo si la ruta tiene la forma esperada. Sin eso, la interfaz dibuja un marcador. */
+const posterUrl = (path) => (/^\/[\w.-]+$/.test(path ?? '') ? `https://image.tmdb.org/t/p/w185${path}` : null);
+
+// --- Centro de control: memoria y discos ---
+
+/** "1,8 GB" (o "620 MB" si es menos de 1 GB). */
+function formatGb(bytes) {
+  if (typeof bytes !== 'number' || !(bytes >= 0)) return NO_DATA;
+  if (bytes < 1024 ** 3) return `${number(bytes / 1024 ** 2, 0)} MB`;
+  return `${number(bytes / 1024 ** 3, 1)} GB`;
+}
+
+function ramView(ram) {
+  if (!ram) return null;
+  const total = ram.totalBytes > 0 ? `de ${number(Math.round(ram.totalBytes / 1024 ** 3), 0)} GB, app y programas` : 'app y programas';
+  const parts = [`Servicio ${formatGb(ram.serviceBytes)}`];
+  if (ram.complete) parts.push(`app ${formatGb(ram.appBytes)}`, `programas ${formatGb(ram.programsBytes)}`);
+  return { used: formatGb(ram.usedBytes), total, detail: parts.join(' · '), complete: Boolean(ram.complete) };
+}
+
+/** "C: Windows", o "Disco C:" si no tiene nombre. */
+const diskName = (disk) => (disk.label ? `${disk.id} ${disk.label}` : `Disco ${disk.id}`);
+
+const diskPercent = (disk) => (disk.totalBytes > 0 ? Math.round((1 - disk.freeBytes / disk.totalBytes) * 100) : 0);
+
+function diskRows(disks) {
+  return (disks?.items ?? []).map((disk) => ({ id: disk.id, name: diskName(disk), percent: diskPercent(disk), low: Boolean(disk.low), free: `${formatBytes(disk.freeBytes)} libres` }));
+}
+
+// --- Telegram ---
+
+const BOTFATHER_STEPS = [
+  'Abrí Telegram y buscá @BotFather (tiene la tilde azul).',
+  'Escribile /newbot y respondé las dos preguntas: un nombre para el bot y un usuario que termine en "bot".',
+  'BotFather te contesta con un texto largo con números, dos puntos y letras: ese es el token. Copialo entero.',
+  'Pegalo acá abajo. También hace falta la clave gratuita de TMDB (themoviedb.org → tu cuenta → Ajustes → API): es la que busca los títulos.',
+  'Tocá "Validar y guardar". Después abrí tu bot en Telegram y escribile: acá vas a poder aceptarte.',
+];
+
+/** Estado del bot en palabras, para Ajustes. */
+function botSettingsText(bot) {
+  if (!bot) return { level: 'down', text: 'No se pudo leer el estado del bot' };
+  if (!bot.configured) return { level: 'down', text: 'Sin configurar' };
+  if (!bot.enabled) return { level: 'down', text: 'Bot apagado' };
+  return { level: botLevel(bot.state), text: BOT_STATE_TEXT[bot.state] ?? 'Bot prendido' };
+}
+
+// --- Versión: el último cartel de novedades que se muestra ---
+
+/** Novedades de la versión instalada, solo esa. null si no hay. */
+function currentNews(versions, info) {
+  const entry = versions.find((item) => item.version === info?.version);
+  return entry?.changes.length ? entry : null;
+}

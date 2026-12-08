@@ -48,6 +48,7 @@ Node 22 o más nuevo. Desde la carpeta del repo (rutas siempre entre comillas: l
 | `npm run app` | Solo la app, sin empaquetar |
 | `npm test` | Todos los tests (`node --test`), con carpetas temporales, puertos libres y programas simulados |
 | `npm run dist` | Instalador `dist\LP-Cine-Vault-Setup.exe` (NSIS, por usuario, sin administrador) |
+| `npm run preview` | La interfaz con un servicio simulado en `http://127.0.0.1:8899/?scenario=ok` (ver "Interfaz") |
 | `npm run apk` | `dist\LP Cine Vault.apk`; firmado con `~/.lp-cine-vault-firma` si existe, si no de depuración |
 
 - `backend/`: sin dependencias de npm, solo módulos nativos. `server.js` (rutas y programas; `createApp`, `createDefaultServer`),
@@ -55,7 +56,7 @@ Node 22 o más nuevo. Desde la carpeta del repo (rutas siempre entre comillas: l
   `paths.cjs` (carpeta de datos, puerto), `ports.cjs` (lee los puertos de la configuración del otro bot, solo lectura) y `bot/` (el bot de
   Telegram, ver "Bot de Telegram" más abajo).
 - `electron/`: ventana, bandeja, `backend.cjs` (lanza y frena el servicio), `updater.cjs` (actualiza Windows).
-- `ui/index.html`: **interfaz vieja y provisoria**, heredada de lp-media-center; las pantallas nuevas vienen en la pieza 3.
+- `ui/`: la interfaz nueva (ver "Interfaz" más abajo), sin paso de armado.
 - `android/`: Capacitor, paquete `ar.lp.cinevault`; `AppUpdater.java` y `LpNetworkPlugin.java` actualizan el APK.
 - `scripts/`: versiones (`build-info`, `changelog`, `version-json`), `build-apk`, `firewall.ps1`, `reinstalar.ps1`.
 
@@ -130,7 +131,7 @@ versiones del bot viejo **no** vinieron.
   usan su buzón en memoria (`inProcess`); si no, se comportan como antes, con la dirección y clave de `.cine-vault\config.json`. Si está
   prendido pero no arrancó, no muestran nada (nunca los pedidos del otro bot). Solo se usa `/api/waiting` y las cancelaciones, nunca
   `/api/pending`. El `/status` del bot muestra la versión de la app (`LP_VERSION`).
-- **API** (la pantalla de Telegram la usa en la pieza 3): `GET /api/bot` (como `/api/status`: desde la red con sesión; los ids de las
+- **API** (la pantalla de Telegram la usa): `GET /api/bot` (como `/api/status`: desde la red con sesión; los ids de las
   personas solo desde la propia PC) y, **solo desde la app de la PC** (mismo `Origin` que `/api/setup`): `POST /api/bot/check`,
   `/save`, `/enable`, `/disable`, `GET /api/bot/candidate`, `POST /api/bot/people` y `/api/bot/people/<id>/remove`. Errores en español
   con un `code`. Los cambios se aplican sin reiniciar el servicio.
@@ -140,8 +141,49 @@ versiones del bot viejo **no** vinieron.
   temporales.
 - **`node:sqlite`:** está en el Node del Electron de `package.json` (Electron 45 trae Node 24). `schema.sql` queda desempaquetado con el resto
   de `backend/` (`asarUnpack`) y se lee desde `app.asar.unpacked`.
-- **Falta (pieza 3):** la pantalla de Ajustes → Telegram, y que la tarjeta "Bot de Telegram" de Estado reconozca al bot incluido (hoy mira el
-  proceso del bot instalado y lo ve apagado).
+- **Pantalla:** Ajustes → Telegram (PC: completo; celular: solo el estado) y la tarjeta "Bot de Telegram" de Ajustes avanzados, que usa este bot cuando está prendido.
+
+## Interfaz (`ui/`)
+
+Pantallas: **Inicio**, **Pedidos** y **Ajustes** (menú lateral en la PC, barra de abajo en el celular o en ventanas de menos de 860 px),
+más **Ajustes avanzados** (solo PC, `#avanzados`, se entra desde Ajustes). Sin Pedir ni Fuentes. Todo en español.
+
+- **Sin paso de armado:** scripts clásicos que comparten globales, cargados en este orden desde `index.html`: `dom`, `protocol`, `qr`,
+  `logic`, `conn`, `state`, `actions`, `gates`, `update`, `tools`, `view-home`, `view-orders`, `view-settings`, `view-advanced`, `main`.
+  Un nombre global repetido entre archivos rompe todo el script (`Identifier ... has already been declared`): al agregar uno, buscarlo.
+- **`logic.js`:** las reglas puras, sin DOM ni red, y lo único que prueban los tests de la interfaz (`test/ui.test.js`, `test/ui-logic.test.js`
+  y `test/features.test.js` lo cargan como texto). El semáforo de Inicio es `homeStatus` (verde "Todo anda", amarillo con el problema y
+  "Solucionar", rojo "El servidor no responde", gris "Todo frenado"). `protocol.js` y `qr.js` también son puros.
+- **Sin parpadeo:** cada pantalla se arma una vez y después solo se cambian textos y atributos (`setText`, `setAttr`, `setHidden`, `setVar`)
+  y las listas se reconcilian por clave (`syncList`). Los diálogos son `<dialog>` nativos. Los datos de afuera entran siempre por
+  `textContent`: nunca `innerHTML`. Un test lo vigila.
+- **CSP sin código ni estilos en la página:** `script-src 'self'`, `style-src 'self'`. Lo dinámico usa variables de CSS por CSSOM (`--pct`).
+  Funciona igual con `app://` (Electron, `serveUi` en `electron/main.cjs`) y con Capacitor (`webDir: ui`).
+- **Consulta (`main.js`):** cada 15 s y al volver a la pestaña lee `/api/status`, `/api/bot`, `/api/service`, `/api/control` (solo PC) y
+  `/api/library` (cada minuto). Ajustes suma `/api/server-info` y los dispositivos. Con el servicio caído, la PC ofrece "Solucionar"
+  (`lp:start-service`, solo app instalada) y el celular vuelve a buscar la PC.
+- **Primer uso:** sin elección guardada, el asistente de programas; sin administrador, crearlo. Solo en la PC.
+- **Vista previa (`npm run preview`, `scripts/preview.mjs`):** sirve `ui/` y un servicio **simulado** en `127.0.0.1:8899`, con datos
+  inventados y sin tocar nada real. Escenarios: `?scenario=ok|problem|down|stopped|firstrun`, y `&mobile=1` para el celular. Abrir el index con
+  `?scenario` reinicia el estado. Contraseña de administrador de prueba: `demo1234`. Frenar y prender cambia datos en memoria.
+  `.claude/launch.json` la declara como "preview". `scripts/` no entra al instalador.
+
+## Centro de control y datos para las pantallas
+
+Todo lo hace `backend/control.js` y `backend/server-info.js`; los dos reciben sus dependencias (`act`, `run`, `readKey`, etc.), así que los tests
+los prueban con programas simulados. **Nunca** correr `stop-all` ni `start-all` contra el servidor real para probar.
+
+- `GET /api/control` (solo desde la PC): `{ ram, keys, allStopped, stoppedAt, stoppedIds }`. La memoria sale de una sola consulta de procesos
+  (cacheada 5 s). `keys` son los programas de los que se puede ver la clave.
+- `POST /api/control/stop-all` y `/start-all` (solo PC, con `Origin`): frenan en este orden `bot, seerr, bazarr, prowlarr, radarr, sonarr,
+  qbittorrent, jellyfin`, respetando lo que la usuaria eligió usar; no tocan Tailscale ni el servicio. Siguen si uno falla y lo informan.
+  `start-all` solo levanta lo que `stop-all` frenó (`control.json` en la carpeta de datos); sin eso, 409 `nothing-stopped`. Un programa que se
+  frena a propósito no cuenta como problema en Inicio.
+- `POST /api/parts/<id>/key` (solo PC, con `Origin` y contraseña de administrador): la clave de API de Radarr, Sonarr, Prowlarr o Bazarr. No va
+  a ningún registro. La interfaz la muestra una vez y no la guarda.
+- `GET /api/server-info` (como `/api/status`): perfiles de calidad, topes de tamaño, carpetas y subtítulos tal como los usa el servidor, de
+  solo lectura. Los perfiles que vienen elegidos son el id 7 de Radarr y "1080 and up" de Sonarr.
+- `/api/service` ahora muestra el bot incluido como `failed` si no pudo arrancar (antes decía que andaba).
 
 ## Actualizaciones (implementadas igual que en lp-media-center)
 

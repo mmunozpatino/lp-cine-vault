@@ -1,0 +1,216 @@
+// Arranque y esqueleto de la app: el menú (barra lateral en la PC, barra de abajo en el celular), el cambio de pantalla por la
+// dirección (#inicio, #pedidos, #ajustes, #avanzados), y la consulta periódica a la PC que alimenta a todas las pantallas.
+
+const REFRESH_MS = 15000;
+const LIBRARY_MS = 60000;
+const UPDATE_FIRST_MS = 5000;
+const FAILS_BEFORE_SEARCH = 2;
+
+const VIEW_TITLES = { inicio: 'Inicio', pedidos: 'Pedidos', ajustes: 'Ajustes', avanzados: 'Ajustes avanzados' };
+const NAV_ITEMS = [
+  ['inicio', 'Inicio', 'home'],
+  ['pedidos', 'Pedidos', 'list'],
+  ['ajustes', 'Ajustes', 'settings'],
+];
+
+const screens = new Map(); // id -> { section, update }
+let shellNodes = null;
+let refreshing = null;
+let failures = 0;
+let firstShown = false;
+let newsChecked = false;
+
+// --- Esqueleto ---
+
+function buildShell() {
+  const links = new Map();
+  const nav = h('nav', { class: 'nav', 'aria-label': 'Secciones' });
+  for (const [id, label, name] of NAV_ITEMS) {
+    const link = h('a', { class: 'nav-link', href: `#${id}` }, icon(name, 22), h('span', { text: label }));
+    links.set(id, link);
+    nav.append(link);
+  }
+  const botDot = h('span', { class: 'dot', 'aria-hidden': 'true' });
+  const botText = h('span');
+  const botLine = h('div', { class: 'side-bot', role: 'status' }, botDot, botText);
+  const versionLine = h('div', { class: 'side-version' });
+  const side = h('aside', { class: 'sidebar' }, h('div', { class: 'side-brand' }, reelLogo(34), h('strong', { text: 'LP Cine Vault' })), nav, h('div', { class: 'side-foot' }, botLine, versionLine));
+  const main = h('main', { id: 'main', class: 'main' });
+  $('shell').replaceChildren(side, main);
+  shellNodes = { links, main, botDot, botText, botLine, versionLine };
+  loadBuildInfo().then((info) => setText(versionLine, info?.version ? `Versión ${info.version}` : 'Versión de desarrollo'));
+}
+
+function screenFor(id) {
+  let screen = screens.get(id);
+  if (screen) return screen;
+  const builders = { inicio: [buildHome, updateHome], pedidos: [buildOrders, updateOrders], ajustes: [buildSettings, updateSettings], avanzados: [buildAdvanced, updateAdvanced] };
+  const [build, update] = builders[id];
+  const section = h('section', { id: `view-${id}`, class: 'view', 'aria-label': VIEW_TITLES[id], hidden: true }, build());
+  shellNodes.main.append(section);
+  screen = { section, update };
+  screens.set(id, screen);
+  return screen;
+}
+
+function updateShell() {
+  const bot = partById('bot');
+  setHidden(shellNodes.botLine, !bot || isMobile);
+  if (bot) {
+    const level = bot.state === 'ok' ? 'ok' : bot.state === 'warning' ? 'warn' : bot.state === 'error' ? 'bad' : 'off';
+    shellNodes.botDot.className = `dot lvl-${level}`;
+    setText(shellNodes.botText, `Bot de Telegram · ${partStateLabel(bot)}`);
+  }
+}
+
+function renderAll() {
+  if (!shellNodes) return;
+  app.rows = buildOrderRows({ status: app.status, library: app.library, features: currentFeatures(), isMobile });
+  updateShell();
+  screenFor(app.view).update();
+}
+
+// --- Cambio de pantalla ---
+
+function parseHash() {
+  const [view, sub] = location.hash.replace(/^#/, '').split('/');
+  const known = Object.keys(VIEW_TITLES).filter((id) => !(isMobile && id === 'avanzados'));
+  return { view: known.includes(view) ? view : 'inicio', sub: sub || null };
+}
+
+function goTo(view, sub = null) {
+  const hash = `#${view}${sub ? `/${sub}` : ''}`;
+  if (location.hash === hash) applyRoute(false);
+  else location.hash = hash;
+}
+
+function applyRoute(moveFocus) {
+  if (!shellNodes) return;
+  const { view, sub } = parseHash();
+  app.view = view;
+  app.sub = view === 'ajustes' ? sub : null;
+  const screen = screenFor(view);
+  for (const [id, other] of screens) setHidden(other.section, id !== view);
+  const current = view === 'avanzados' ? 'ajustes' : view;
+  for (const [id, link] of shellNodes.links) {
+    if (id === current) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  document.title = `${VIEW_TITLES[view]} · LP Cine Vault`;
+  renderAll();
+  if (view === 'ajustes' && app.status) loadSettingsData().then(() => app.view === 'ajustes' && renderAll());
+  if (moveFocus) {
+    const heading = screen.section.querySelector('h1');
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+    shellNodes.main.scrollTop = 0;
+    window.scrollTo(0, 0);
+  }
+}
+
+// --- Consultas a la PC ---
+
+function refresh({ force = false } = {}) {
+  if (app.gateOpen) return Promise.resolve();
+  if (refreshing) return force ? refreshing.then(() => refresh({ force: false })) : refreshing;
+  refreshing = doRefresh().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+async function doRefresh() {
+  let status;
+  try {
+    status = await fetchStatus();
+  } catch (error) {
+    hideSplash();
+    if (error.unauthorized) {
+      app.reachable = true;
+      showLogin();
+      return;
+    }
+    failures += 1;
+    app.reachable = false;
+    renderAll();
+    if (isMobile && !isPreview && failures >= FAILS_BEFORE_SEARCH) {
+      failures = 0;
+      setSplash('Buscando la PC…');
+      if (!(await findPc({ force: true }))) {
+        hideSplash();
+        showSearch();
+      }
+    }
+    return;
+  }
+  failures = 0;
+  app.status = status;
+  app.reachable = true;
+  app.receivedAt = Date.now();
+  const step = firstRunStep(status, isMobile);
+  if (step === 'features') {
+    showFeaturesWizard();
+    return;
+  }
+  if (step === 'admin') {
+    showAdminSetup();
+    return;
+  }
+  const wantLibrary = Date.now() - app.libraryAt > LIBRARY_MS;
+  const [bot, service, control, library] = await Promise.all([
+    fetchOptional('/api/bot'),
+    fetchOptional('/api/service'),
+    isMobile ? null : fetchOptional('/api/control'),
+    wantLibrary ? fetchOptional('/api/library') : null,
+  ]);
+  if (bot) app.bot = bot;
+  if (service) app.service = service;
+  if (control) app.control = control;
+  if (library) {
+    app.library = library;
+    app.libraryAt = Date.now();
+  }
+  hideSplash();
+  renderAll();
+  if (app.view === 'ajustes') loadSettingsData().then(() => app.view === 'ajustes' && renderAll());
+  if (!firstShown) {
+    firstShown = true;
+    if (!isPreview && !newsChecked) {
+      newsChecked = true;
+      showNewsIfNew().catch(() => {});
+    }
+  }
+}
+
+// --- Arranque ---
+
+function start() {
+  // Barra de abajo en el celular y en ventanas angostas; barra lateral en el resto.
+  const narrow = window.matchMedia('(max-width: 860px)');
+  const syncCompact = () => document.documentElement.classList.toggle('compact', isMobile || narrow.matches);
+  narrow.addEventListener('change', syncCompact);
+  syncCompact();
+  buildShell();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refresh();
+  });
+  window.addEventListener('hashchange', () => applyRoute(true));
+  setInterval(() => {
+    if (!document.hidden) refresh();
+  }, REFRESH_MS);
+  applyRoute(false);
+  if (!isPreview) {
+    setTimeout(() => checkForUpdate().catch(() => {}), UPDATE_FIRST_MS);
+    setInterval(() => checkForUpdate().catch(() => {}), UPDATE_EVERY_MS);
+  }
+  setSplash(isMobile ? 'Conectando con la PC…' : 'Arrancando…');
+  if (isMobile) startMobile();
+  else {
+    closeGate();
+    refresh({ force: true });
+  }
+}
+
+start();

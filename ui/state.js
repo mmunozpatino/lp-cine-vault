@@ -1,0 +1,43 @@
+// Lo que la interfaz sabe de la PC en este momento. Lo llena main.js con cada consulta y lo leen las pantallas.
+
+const app = {
+  status: null, // GET /api/status
+  reachable: true, // si el servicio respondió la última vez
+  receivedAt: 0,
+  control: null, // GET /api/control (solo PC)
+  bot: null, // GET /api/bot (el bot incluido)
+  service: null, // GET /api/service
+  library: null, // GET /api/library (lo que llegó)
+  libraryAt: 0,
+  serverInfo: null, // GET /api/server-info (lo que usa el servidor)
+  serverInfoAt: 0,
+  candidate: null, // el último que le escribió al bot
+  view: 'inicio',
+  busyParts: new Map(), // id -> 'start' | 'stop' mientras la PC lo hace
+  results: new Map(), // id -> { ok, message, until }
+  updateJobs: new Map(), // id -> trabajo de actualización de Radarr, Sonarr o Prowlarr
+  downloadsBusy: false,
+  downloadsResult: null,
+  power: 'idle', // Centro de control: 'idle', 'asking' o 'busy'
+  update: null, // la actualización encontrada: { state, version, url, notes }
+  gateOpen: false,
+};
+
+const ACTION_RESULT_MS = 60000;
+
+const currentFeatures = () => app.status?.features ?? null;
+const canDo = (id) => functionOn(currentFeatures(), id);
+const programOn = (id) => serverOn(currentFeatures(), id);
+
+/** Los programas como los ve la interfaz (con el bot incluido en lugar del instalado, si está prendido). */
+const shownParts = () => effectiveParts(app.status?.parts, { bot: app.bot, service: app.service, features: currentFeatures() });
+const partById = (id) => shownParts().find((part) => part.id === id) ?? null;
+
+/** Está "todo frenado" de verdad: se frenó a propósito y nada de eso volvió a andar. */
+const allStopped = () => !isMobile && isAllStopped(app.control, shownParts(), app.bot);
+
+/** Quién es el administrador, para nombrarlo al pedir su contraseña. */
+function adminPasswordLabel() {
+  const user = app.status?.admin?.user;
+  return user ? `Contraseña de administrador (${user})` : 'Contraseña de administrador';
+}

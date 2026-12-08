@@ -16,7 +16,8 @@
     "test": "node --test",
     "postinstall": "install-electron",
     "dist": "electron-builder --win nsis",
-    "apk": "node scripts/build-apk.mjs"
+    "apk": "node scripts/build-apk.mjs",
+    "preview": "node scripts/preview.mjs"
   },
   "engines": {
     "node": ">=22"

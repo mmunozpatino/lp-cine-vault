@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The Telegram bot on the wizard's last page: a small robot in a violet chat bubble, in LP Cine Vault's colors. Our
+       own drawing: never Telegram's logo. installer/icon/make-icon.mjs makes the Windows wizard's .bmp copies. -->
+  <defs>
+    <linearGradient id="bot-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f1d58e" />
+      <stop offset="0.55" stop-color="#d6ad55" />
+      <stop offset="1" stop-color="#9a7428" />
+    </linearGradient>
+    <linearGradient id="bot-violet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c29bff" />
+      <stop offset="1" stop-color="#7a3df0" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#100d1a" />
+  <path d="M14 11h36a7 7 0 0 1 7 7v24a7 7 0 0 1-7 7H31l-11 9v-9h-6a7 7 0 0 1-7-7V18a7 7 0 0 1 7-7z" fill="url(#bot-violet)" />
+  <path d="M32 21v-4" stroke="#d6ad55" stroke-width="2.6" stroke-linecap="round" />
+  <circle cx="32" cy="15.5" r="2.6" fill="url(#bot-gold)" />
+  <rect x="19" y="21" width="26" height="20" rx="6" fill="#100d1a" stroke="url(#bot-gold)" stroke-width="2.6" />
+  <circle cx="26.5" cy="30" r="2.8" fill="url(#bot-gold)" />
+  <circle cx="37.5" cy="30" r="2.8" fill="url(#bot-gold)" />
+  <path d="M27.5 36h9" stroke="#d6ad55" stroke-width="2.4" stroke-linecap="round" />
+  <path d="M19 31h-2.5M45 31h2.5" stroke="#d6ad55" stroke-width="2.6" stroke-linecap="round" />
+</svg>

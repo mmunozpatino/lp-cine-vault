@@ -32,10 +32,10 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-const html = fs.readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
-const textos = /--- Textos ---([\s\S]*)\/\/ --- Fin de textos ---/.exec(html)[1];
+const logicText = fs.readFileSync(new URL('../ui/logic.js', import.meta.url), 'utf8');
+const FUNCTION_IDS_FOR_UI = ['library', 'jellyfin', 'network', 'storage', 'deleteRequests'];
 const ui = new Function(
-  `${textos}; return { SERVER_CHOICES, FUNCTION_CHOICES, VIEW_FUNCTION, functionOn, serverOn, viewVisible, functionBlockedReason, featureChoiceOf, featuresSummary, featureChoiceFromDetection, detectionTag, firstRunStep };`,
+  `${logicText}; return { SERVER_CHOICES, FUNCTION_CHOICES, functionOn, serverOn, functionBlockedReason, featureChoiceOf, featuresSummary, featureChoiceFromDetection, detectionTag, firstRunStep };`,
 )();
 
 /** Un programa falso que anota cada pedido que recibe y responde 200 con `{}`. */
@@ -304,25 +304,18 @@ describe('la interfaz muestra solo lo elegido', () => {
   });
 
   it('sin elección (PC de una versión anterior), se ve todo', () => {
-    for (const view of ['overview', 'services', 'downloads', 'requests', 'library', 'storage', 'network', 'jellyfin', 'devices', 'settings']) {
-      assert.equal(ui.viewVisible(undefined, view), true, view);
-    }
+    for (const id of FUNCTION_IDS_FOR_UI) assert.equal(ui.functionOn(undefined, id), true, id);
     assert.equal(ui.functionOn(undefined, 'deleteRequests'), true);
     assert.equal(ui.serverOn(null, 'seerr'), true);
   });
 
-  it('esconde las secciones de lo apagado y deja Overview, Celulares y Settings', () => {
+  it('esconde las funciones de lo apagado y deja lo demás', () => {
     const features = resolveFeatures({ servers: { radarr: false, sonarr: false, jellyfin: false }, functions: { network: false } });
-    const visible = (view) => ui.viewVisible(features, view);
-    assert.equal(visible('downloads'), false);
-    assert.equal(visible('library'), false);
-    assert.equal(visible('jellyfin'), false);
-    assert.equal(visible('network'), false);
-    assert.equal(visible('requests'), true);
-    assert.equal(visible('storage'), true);
-    for (const view of ['overview', 'services', 'devices', 'settings']) assert.equal(visible(view), true, view);
-    const none = resolveFeatures({ servers: allOff(SERVER_IDS), functions: {} });
-    assert.equal(ui.viewVisible(none, 'services'), false);
+    assert.equal(ui.functionOn(features, 'library'), false);
+    assert.equal(ui.functionOn(features, 'jellyfin'), false);
+    assert.equal(ui.functionOn(features, 'network'), false);
+    assert.equal(ui.serverOn(features, 'radarr'), false);
+    assert.equal(ui.serverOn(features, 'bazarr'), true);
   });
 
   it('explica por qué una función elegida no va a aparecer', () => {
