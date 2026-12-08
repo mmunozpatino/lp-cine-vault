@@ -23,6 +23,9 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, supportFetchAPI: true } },
 ]);
 
+// Si se abrió desde una consola que ya se cerró, anotar algo ahí falla: sin esto, Electron muestra un error y se traba.
+for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
+
 const hardened = { contextIsolation: true, sandbox: true, nodeIntegration: false };
 
 let mainWindow = null;
@@ -39,7 +42,8 @@ function serveUi(request) {
   if (url.host !== APP_HOST || !file.startsWith(UI_DIR + path.sep)) {
     return new Response('No existe', { status: 404 });
   }
-  return net.fetch(pathToFileURL(file).toString());
+  // Sin versión publicada falta ui/version.json: es un "no existe", no un error.
+  return net.fetch(pathToFileURL(file).toString()).catch(() => new Response('No existe', { status: 404 }));
 }
 
 function openExternally(url) {
