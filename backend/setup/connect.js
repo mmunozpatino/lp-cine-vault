@@ -223,7 +223,8 @@ async function connectQbit(ctx) {
       parts.push(cat);
     }
     const prefs = (await authed.call('GET', '/api/v2/app/preferences')) ?? {};
-    const apiKey = ctx.qbitCreds && session ? await rotateApiKey(session) : null;
+    // `ctx.rotateKey === false` (the care's check): the key the bot uses is never changed behind its back.
+    const apiKey = ctx.qbitCreds && session && ctx.rotateKey !== false ? await rotateApiKey(session) : null;
     const note = prefs.bypass_local_auth === false ? ' Pide contraseña también desde esta PC: la app no va a poder pausar descargas.' : '';
     return { result: outcome('qbittorrent', note ? 'kept' : 'done', `qBittorrent: categorías ${parts.join(' y ')}, dentro de las descargas.${note}`), apiKey };
   } finally {
@@ -285,7 +286,7 @@ async function ensureJellyfinKey(session, ctx) {
 
 /**
  * Connects what is `ctx.available`. ctx: fetchImpl, read, ports, folders, available, qbitCreds ({ username, password } or
- * null), admin (the Jellyfin administrator), readKey. Returns { results: one line per program, jellyfinKey, qbitApiKey }.
+ * null), admin (the Jellyfin administrator), readKey, rotateKey (false: never rotate qBittorrent's API key). Returns { results: one line per program, jellyfinKey, qbitApiKey }.
  */
 export async function applyConnect(ctx) {
   const results = [];

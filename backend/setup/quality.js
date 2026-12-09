@@ -64,8 +64,11 @@ export async function capMovies(api, profile, maxGb = MOVIE_MAX_GB) {
     return SIZE_FORMAT.test(byId.get(fi.format) ?? fi.name ?? '') ? { ...fi, score: 0 } : fi;
   });
   if (!items.some((fi) => fi.format === format.id)) items.push({ format: format.id, name: format.name, score: REJECT });
-  // The minimum is only ever kept or raised.
-  await api('PUT', `/qualityprofile/${profile.id}`, { ...current, formatItems: items, minFormatScore: Math.max(0, current.minFormatScore ?? 0) });
+  // The minimum is only ever kept or raised. Nothing is written when nothing changes. Returns whether it wrote.
+  const minFormatScore = Math.max(0, current.minFormatScore ?? 0);
+  if (JSON.stringify(current.formatItems ?? []) === JSON.stringify(items) && current.minFormatScore === minFormatScore) return false;
+  await api('PUT', `/qualityprofile/${profile.id}`, { ...current, formatItems: items, minFormatScore });
+  return true;
 }
 
 /** Series: Sonarr applies its per-minute limits to every episode, also inside season packs. */
@@ -74,7 +77,10 @@ export async function capEpisodes(api, gbPer45 = EPISODE_MAX_GB) {
   for (const def of await api('GET', '/qualitydefinition')) {
     if (!SONARR_SIZED.includes(def.quality.name)) continue;
     const preferred = def.preferredSize == null || def.preferredSize > max - 1 ? max - 1 : def.preferredSize;
-    await api('PUT', `/qualitydefinition/${def.id}`, { ...def, maxSize: max, preferredSize: preferred, minSize: Math.min(def.minSize ?? 0, preferred) });
+    const minSize = Math.min(def.minSize ?? 0, preferred);
+    // Already as wanted: nothing is written.
+    if (def.maxSize === max && def.preferredSize === preferred && def.minSize === minSize) continue;
+    await api('PUT', `/qualitydefinition/${def.id}`, { ...def, maxSize: max, preferredSize: preferred, minSize });
   }
 }
 

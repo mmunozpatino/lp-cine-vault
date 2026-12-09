@@ -11,7 +11,7 @@ import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { accessCheckScript, accessNotes, accessRequest, parseAccess, planGrants } from './access.js';
-import { JELLYFIN_RULE, APP_RULE, installScript, remoteAddresses, runAsAdmin } from './elevated.js';
+import { CARE_SERVICE_IDS, JELLYFIN_RULE, APP_RULE, USER_SID, installScript, remoteAddresses, runAsAdmin } from './elevated.js';
 import { applyAccounts, configureQbit, PASSWORD_RULE, USER_RULE, validPassword, validUser } from './accounts.js';
 import { applyConnect } from './connect.js';
 import { downloadRecipe } from './download.js';
@@ -226,6 +226,9 @@ export async function runInstall(input, d) {
   const expectedRules = [{ name: APP_RULE, port: firewall.app, remote: remoteAddresses(tailscale) }, ...(firewall.jellyfin ? [{ name: JELLYFIN_RULE, port: firewall.jellyfin, remote: remoteAddresses(tailscale) }] : [])];
   const needAdmin = toInstall.length > 0 || toFix.length > 0 || !(await firewallOk(d, expectedRules));
   if (needAdmin) {
+    // The user's SID is read now, before Windows asks for permission: afterwards the script runs as the administrator, who may be someone else.
+    const userSid = await Promise.resolve().then(() => d.platform.currentSid?.()).catch(() => null);
+    const careServices = ours.filter((id) => CARE_SERVICE_IDS.includes(id) && wanted.includes(id));
     const plan = {
       steps: toInstall.map((id) => ({ id, file: path.win32.join(work, RECIPES[id].file), sha256: RECIPES[id].sha256, kind: RECIPES[id].kind, args: RECIPES[id].args, zip: Boolean(RECIPES[id].zip) })),
       services: toFix,
@@ -233,6 +236,7 @@ export async function runInstall(input, d) {
       dropRules: toInstall.includes('bazarr') ? ['Bazarr'] : [],
       grants: planGrants({ available: wanted, folders, created: createdFolders }),
       firewall,
+      care: { sid: userSid, services: careServices },
     };
     await d.rm(path.win32.join(work, 'progress.jsonl'), { force: true });
     emit.admin();
@@ -256,6 +260,8 @@ export async function runInstall(input, d) {
       const names = [...new Set([...failed.map((e) => e.step), ...svcFailed.map((e) => e.step.slice(4))])].map(nameOf);
       throw fail('install-failed', `No se pudo instalar ${list(names)}`, `No pude dejar andando ${list(names)}. Volvé a intentar: sigue desde donde quedó, sin volver a bajar lo que ya está.`, 'install', [...failed, ...svcFailed].map((e) => `${e.step}: ${e.text}`).join(' | '));
     }
+    if (careServices.length && !(typeof userSid === 'string' && USER_SID.test(userSid))) notes.push('No pude saber qué usuario de Windows sos, así que la app no va a poder prender sola Radarr, Sonarr, Prowlarr y Bazarr si se caen. Todo lo demás anda igual.');
+    for (const e of events.filter((x) => String(x.step).startsWith('care:') && x.status === 'failed')) notes.push(`No pude dejar que la app prenda y frene ${nameOf(e.step.slice(5))} sola si se cae (${e.text}). Todo lo demás anda igual.`);
     for (const e of grantFailed) notes.push(`No pude darle permiso a ${nameOf(e.step.slice(6))} sobre sus carpetas (${e.text}). Si no ve las descargas, dale permiso de Modificar a su cuenta en las carpetas elegidas.`);
     if (events.some((e) => e.step === '_' && (e.status === 'firewall-failed' || e.status === 'narrow-failed'))) notes.push('No pude ajustar todas las reglas del firewall de Windows. Revisá que la app y Jellyfin solo respondan en tu red local.');
     if (events.some((e) => e.step === 'svc:jellyfin' && e.status === 'tray')) notes.push('Jellyfin quedó como app de bandeja y no como servicio de Windows: arranca con la PC solo si figura prendida en Configuración → Aplicaciones → Inicio.');

@@ -9,7 +9,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDefaultOrdering, createDefaultServer, createFeatures, LISTEN, listen } from './server.js';
+import { createDefaultCare } from './care-default.js';
+import { createDefaultOrdering, createDefaultServer, createFeatures, createSharedActions, LISTEN, listen } from './server.js';
 import { createBot } from './bot/control.js';
 import paths from './paths.cjs';
 import { createLogger, LOG_NAME } from './service-log.js';
@@ -76,10 +77,11 @@ export function createHttpModule({ createServer, host, port, listenImpl = listen
  * Each one is `{ name, start(context), stop() }`; `context` is `{ log, dataDir }`. A module that fails does not tire the
  * others. The Telegram bot is not critical: if it cannot start, HTTP goes on (and it stays at rest if it is not configured).
  * `bot` is the one made by createBot (backend/bot/control.js); the HTTP routes use its `control`. `orders` (orders made from the app,
- * backend/orders.js) retries the ones that were waiting for Radarr or Sonarr; not critical either.
+ * backend/orders.js) retries the ones that were waiting for Radarr or Sonarr; not critical either. `care` (the Autocuidado,
+ * backend/care.js) watches the programs and starts them again; not critical, and at rest unless it is on.
  */
-export function createModules({ createServer, host, port, bot = createBot(), orders = null }) {
-  return [createHttpModule({ createServer, host, port }), bot.module, ...(orders ? [orders.module] : [])];
+export function createModules({ createServer, host, port, bot = createBot(), orders = null, care = null }) {
+  return [createHttpModule({ createServer, host, port }), bot.module, ...(orders ? [orders.module] : []), ...(care ? [care.module] : [])];
 }
 
 function ipcLogger() {
@@ -108,8 +110,13 @@ async function main() {
   const registry = createModuleRegistry({ log, context: { log, dataDir: paths.dataDir() } });
   const service = createService({ registry, version: readVersion() });
   const bot = createBot();
-  const ordering = createDefaultOrdering({ features: createFeatures().read, log });
-  for (const module of createModules({ createServer: () => createDefaultServer({ service, bot: bot.control, ordering, log: (message) => log.info(message) }), host: LISTEN.host, port: LISTEN.port, bot, orders: ordering.orders })) registry.add(module);
+  const features = createFeatures();
+  const ordering = createDefaultOrdering({ features: features.read, log });
+  // The busy set and the controller are one for the HTTP routes, the updater and the care: nobody acts on a program someone else is acting on.
+  const shared = createSharedActions();
+  const care = createDefaultCare({ shared, features: features.read, log });
+  const createServer = () => createDefaultServer({ service, bot: bot.control, ordering, care, shared, log: (message) => log.info(message) });
+  for (const module of createModules({ createServer, host: LISTEN.host, port: LISTEN.port, bot, orders: ordering.orders, care })) registry.add(module);
 
   let closing = null;
   const shutdown = (code = 0) => {

@@ -374,6 +374,8 @@ export function createControl({
   return {
     /** The controller the routes use: the same one, plus remembering what was stopped on purpose. */
     act: actRemembered,
+    /** True while "Frenar todo" or "Arrancar todo" is running (the care waits for it to finish). */
+    isBusy: () => busy,
     stopAll,
     startAll,
     /** GET /api/control. */

@@ -219,9 +219,10 @@ export function createFeatures({ file = FEATURES_FILE, now = Date.now } = {}) {
 
 /** Falla de una parte. `state` es lo que se le informa a la interfaz: 'down' o 'error'. */
 class ProbeError extends Error {
-  constructor(state, message) {
+  constructor(state, message, code = null) {
     super(message);
     this.state = state;
+    this.code = code;
   }
 }
 
@@ -1086,15 +1087,18 @@ async function powerShellAction(run, script, config) {
   }
 }
 
+/** Starts or stops a Windows service. Returns null, or 'already-running' / 'already-stopped' (silent success for the buttons, but the care tells them apart). */
 async function windowsService(verb, service, run, config) {
   try {
     await run('sc.exe', [verb, service], { timeoutMs: config.actionCommandTimeoutMs });
+    return null;
   } catch (error) {
-    if (error.code === 1056 || error.code === 1062) return; // Ya estaba levantado o frenado.
+    if (error.code === 1056) return 'already-running'; // Ya estaba levantado.
+    if (error.code === 1062) return 'already-stopped'; // Ya estaba frenado.
     if (error.code === 5) {
-      throw new ProbeError('error', 'Windows no da permiso: hay que otorgarlo una vez como administrador');
+      throw new ProbeError('error', 'Windows no da permiso: hay que otorgarlo una vez como administrador', 'permission');
     }
-    throw new ProbeError('error', 'Windows no pudo hacerlo');
+    throw new ProbeError('error', 'Windows no pudo hacerlo', 'failed');
   }
 }
 
@@ -1258,21 +1262,40 @@ export function createController(
   config,
   { run = runCommand, waitMs = 45000, pollMs = 1500, busy = new Set() } = {},
 ) {
-  // `busy` is shared with the updater: a program being updated cannot be stopped or started at the same time.
+  // `busy` is shared with the updater (and the care): a program being updated cannot be stopped or started at the same time.
 
-  /** Hace la acción y espera hasta comprobarla: "levantado" significa que volvió a responder. */
-  return async function act(id, action, { remoteAddress } = {}) {
+  /** Waits `ms`, or less if `signal` aborts. */
+  const pause = (ms, signal) =>
+    new Promise((resolve) => {
+      if (signal?.aborted) return resolve();
+      const timer = setTimeout(done, ms);
+      function done() {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', done);
+        resolve();
+      }
+      signal?.addEventListener('abort', done, { once: true });
+    });
+
+  /**
+   * Hace la acción y espera hasta comprobarla: "levantado" significa que volvió a responder. Además de `ok` y `message`,
+   * informa un `code` cuando hay algo para distinguir: 'permission' (Windows no dio permiso), 'already-running' o
+   * 'already-stopped' (el servicio ya estaba así: el pedido no cambió nada), 'not-responding' (se pidió y no cambió),
+   * 'busy' y 'failed'. `signal` corta la espera.
+   */
+  return async function act(id, action, { remoteAddress, signal } = {}) {
     const part = PARTS.find((candidate) => candidate.id === id);
     const control = CONTROLS[id];
     if (!part || !control || (action !== 'start' && action !== 'stop')) return { status: 404 };
     if (id === 'tailscale' && action === 'stop' && isTailscaleAddress(remoteAddress)) {
       return { status: 200, ok: false, message: 'No se puede desconectar Tailscale por el propio Tailscale: perderías el acceso' };
     }
-    if (busy.has(id)) return { status: 409, ok: false, message: `${part.name} ya tiene una acción en curso` };
+    if (busy.has(id)) return { status: 409, ok: false, code: 'busy', message: `${part.name} ya tiene una acción en curso` };
 
     busy.add(id);
     try {
-      await control[action](run, config);
+      const note = (await control[action](run, config)) ?? null;
+      const withNote = note ? { code: note } : {};
       const reached = (state) => (action === 'stop' ? state === 'down' : state !== 'down');
       const deadline = Date.now() + waitMs;
       let state;
@@ -1280,15 +1303,16 @@ export function createController(
         ({ state } = await probePart(part, config, run));
         if (reached(state)) {
           const done = control.done?.[action] ?? (action === 'stop' ? 'frenado' : 'levantado');
-          return { status: 200, ok: true, state, message: `${part.name} quedó ${done}` };
+          return { status: 200, ok: true, state, ...withNote, message: `${part.name} quedó ${done}` };
         }
-        await new Promise((resolve) => setTimeout(resolve, pollMs));
-      } while (Date.now() < deadline);
+        if (signal?.aborted) return { status: 200, ok: false, state, code: 'aborted', message: `${part.name}: se cortó la espera` };
+        await pause(pollMs, signal);
+      } while (Date.now() < deadline && !signal?.aborted);
       const pending = control.pending?.[action] ?? (action === 'stop' ? 'sigue respondiendo' : 'todavía no responde');
-      return { status: 200, ok: false, state, message: `Se pidió a Windows, pero ${part.name} ${pending}` };
+      return { status: 200, ok: false, state, code: note ?? (signal?.aborted ? 'aborted' : 'not-responding'), message: `Se pidió a Windows, pero ${part.name} ${pending}` };
     } catch (error) {
       const message = error instanceof ProbeError ? error.message : 'No se pudo hacer';
-      return { status: 200, ok: false, message: `${part.name}: ${message}` };
+      return { status: 200, ok: false, code: (error instanceof ProbeError && error.code) || 'failed', message: `${part.name}: ${message}` };
     } finally {
       busy.delete(id);
     }
@@ -3447,6 +3471,7 @@ export function createApp(
     serverInfo = null,
     ordering = null,
     sources = null,
+    care = null,
   },
 ) {
   let inFlight = null;
@@ -3539,6 +3564,33 @@ export function createApp(
       }
       const body = await readJsonBody(req);
       return sendJson(res, ...(removal ? await bot.removePerson(removal[1]) : await actions[pathname](body)));
+    }
+
+    // The care (Autocuidado): what it watches and did. Reading follows /api/status (outside this PC, with a session). Turning it on
+    // or off is only from the app of this PC (like /api/setup). "Solucionar" needs the app's Origin (and a session from the phone) and
+    // respects the "control" function, like starting a program.
+    if (care && (pathname === '/api/care' || pathname.startsWith('/api/care/'))) {
+      if (pathname === '/api/care') {
+        if (req.method !== 'GET') {
+          res.setHeader('Allow', 'GET');
+          return sendJson(res, 405, { error: 'Solo GET' });
+        }
+        return sendJson(res, 200, await care.info());
+      }
+      if (pathname !== '/api/care/enabled' && pathname !== '/api/care/fix') return sendJson(res, 404, { error: 'No existe' });
+      if (!post) {
+        res.setHeader('Allow', 'POST');
+        return sendJson(res, 405, { error: 'Solo POST' });
+      }
+      if (origin === undefined) return sendJson(res, 403, { error: 'Origen no permitido' });
+      if (pathname === '/api/care/enabled') {
+        if (!isLocal) return sendJson(res, 403, { error: 'Solo desde la app de la PC' });
+        return sendJson(res, ...(await care.setEnabled((await readJsonBody(req))?.enabled)));
+      }
+      if (functionOff('control')) return sendJson(res, 403, FEATURE_OFF);
+      const target = (await readJsonBody(req))?.target;
+      if (typeof target === 'string' && target !== 'config' && serverOff(target)) return sendJson(res, 403, FEATURE_OFF);
+      return sendJson(res, ...(await care.fix(target)));
     }
 
     // The control center (memory, stop and start everything) and the API keys: only from the app of this PC. The keys also ask
@@ -3890,17 +3942,57 @@ export function createDefaultSources({ features, log = () => {} }) {
   });
 }
 
+/** Stopped or running, from `sc query`: true, false, 'transition' (starting or stopping) or null (no answer). Read only. */
+async function windowsServiceRunning(service, run, config) {
+  try {
+    const out = await run('sc.exe', ['query', service], { timeoutMs: config.commandTimeoutMs });
+    const code = /STATE\s*:\s*(\d)/.exec(String(out))?.[1];
+    if (code === '4') return true;
+    if (code === '1') return false;
+    return code ? 'transition' : null;
+  } catch {
+    return null;
+  }
+}
+
+const CARE_SERVICES = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', bazarr: 'Bazarr' };
+
+/**
+ * What the care looks at: `probe(id)` -> { state, version, running }. `state` is the usual one of the status ('down' when it does not
+ * answer); `running` is whether its Windows service is running (only for the programs that have one, and only when it does not answer).
+ * One program per call: the care never collects the whole status.
+ */
+export function createCareProbe(config, { run = runCommand } = {}) {
+  return async function careProbe(id) {
+    const part = PARTS.find((candidate) => candidate.id === id);
+    if (!part || !CARE_SERVICES[id] && !['qbittorrent', 'jellyfin'].includes(id)) throw new Error('not cared');
+    const result = await probePart(part, config, run);
+    const running = result.state === 'down' && CARE_SERVICES[id] ? await windowsServiceRunning(CARE_SERVICES[id], run, config) : null;
+    return { state: result.state, version: typeof result.version === 'string' ? result.version : null, running };
+  };
+}
+
+/**
+ * The busy set and the controller shared by the HTTP routes, the updater and the care: a program being updated, started or stopped by
+ * anyone cannot be touched by another at the same time. `isControlBusy` is filled in when the control center exists.
+ */
+export function createSharedActions() {
+  const busy = new Set();
+  return { busy, controller: createController(DEFAULT_CONFIG, { busy }), isControlBusy: () => false };
+}
+
 /** The real backend with all its parts. backend/service.js starts it as one module of the background service. */
-export function createDefaultServer({ service = null, bot = null, ordering = null, sources = null, log = () => {} } = {}) {
+export function createDefaultServer({ service = null, bot = null, ordering = null, sources = null, care = null, shared = null, log = () => {} } = {}) {
   const features = createFeatures();
   ordering ??= createDefaultOrdering({ features: features.read });
   sources ??= createDefaultSources({ features: features.read, log });
   // Shared: a program that is being updated cannot be stopped or started at the same time, and the other way around.
-  const busy = new Set();
+  shared ??= createSharedActions();
+  const { busy } = shared;
   const updates = createUpdater(DEFAULT_CONFIG, { busy });
   const collect = createCollector(DEFAULT_CONFIG, { mailbox: createMailboxReader({ inProcess: bot }), features: features.read, updates });
   const control = createControl({
-    act: createController(DEFAULT_CONFIG, { busy }),
+    act: shared.controller,
     collect,
     bot,
     features: features.read,
@@ -3909,6 +4001,7 @@ export function createDefaultServer({ service = null, bot = null, ordering = nul
     readKey: (id) => readProgramKey(DEFAULT_CONFIG, id),
     botExe: DEFAULT_CONFIG.botExe,
   });
+  shared.isControlBusy = () => control.isBusy();
   return createApp(collect, {
     allowedOrigins: ALLOWED_ORIGINS,
     act: control.act,
@@ -3928,5 +4021,6 @@ export function createDefaultServer({ service = null, bot = null, ordering = nul
     bot,
     ordering,
     sources,
+    care,
   });
 }

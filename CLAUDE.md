@@ -96,7 +96,7 @@ app (Electron, bandeja) --lanza--> supervisor.js --levanta/vigila--> service.js 
 - **Módulos (`backend/service-modules.js`):** cada uno es `{ name, start(context), stop(), critical? }`; se arrancan en orden y
   se frenan al revés (8 s de tope cada uno). Un módulo que falla no tira a los demás y queda en estado `failed` con su error.
   `critical: true` (solo `http`) hace que el servicio termine si ese módulo falla, para que el supervisor lo reintente.
-  **Dónde se enchufa uno nuevo:** en `createModules` de `backend/service.js`. Hoy hay tres: `http` (crítico), `bot` y `orders` (no críticos).
+  **Dónde se enchufa uno nuevo:** en `createModules` de `backend/service.js`. Hoy hay cuatro: `http` (crítico), `bot`, `orders` y `care` (no críticos).
 - **`GET /api/service`:** `{ version, startedAt, pid, memoryBytes, modules: [{ name, state, since, error, critical }] }`.
   Mismas reglas de acceso que `/api/status` (desde la PC sin login; desde la red, con sesión). `version` viene de `LP_VERSION`
   (la pasa la app) o de `ui/build-info.json`; sin eso, `dev`.
@@ -384,3 +384,45 @@ asistente. Contrato con el motor: `diseno-cine-vault/contrato-instalador.md`. La
   LP_CINE_VAULT_DATA=<temporal> LP_CINE_VAULT_PORT=<otro> electron . --setup`). **Nunca** correr el instalador ni el desinstalador
   generados, ni la app empaquetada, sin `LP_CINE_VAULT_DATA` temporal: esta PC es el servidor real. Tests: `test/setup-launch.test.js`,
   `test/setup-logic.test.js`, `test/installer-nsis.test.js`.
+
+## Autocuidado (etapa 5): servicio y motor
+
+Contrato: `diseno-cine-vault/contrato-autocuidado.md`. La app vigila los programas, los vuelve a prender si se caen, revisa su conexión y
+lo explica en Inicio. Módulo `care` del servicio (`{ name: 'care', critical: false }`, en `createModules`), con todo inyectado, así que
+los tests (`test/care*.test.js`, con `test/care-fakes.js`) corren con programas, reloj, temporizadores y archivos simulados.
+
+- **Archivos:** `backend/care-rules.js` (la decisión pura: escalera, gracia, estado público), `backend/care.js` (`createCare`: pasadas,
+  `info`, `setEnabled`, `fix`, `module`), `backend/care-repair.js` (revisión de configuración), `backend/care-default.js` (lo cablea a la PC).
+- **Apagado por defecto:** solo prende solo con `setup.json` `state: done` y `mode: install`. La elección va en `care.json` de la carpeta de
+  datos `{ enabled }` (ausente o roto = el valor por defecto). Apagado no hace ninguna consulta a los programas. El historial (20, el más
+  nuevo primero) va en `care-history.json`.
+- **Pasada cada 30 s, nunca dos a la vez, un programa por vez:** mira solo los programas cuidados con `createCareProbe` (`server.js`, un
+  `probePart` por programa; nunca `collect()` entero). Caído = 2 pasadas seguidas; entonces prende a los 0, 1, 5 y 15 min, queda `gave-up` y
+  reintenta una vez por hora; 10 min andando vuelven la cuenta a cero. Gracia de 3 min al arrancar el servicio. "Prendido pero sin
+  responder" 5 min (servicio de Windows corriendo, por `sc query`): frena y prende, **solo** Radarr, Sonarr, Prowlarr y Bazarr. qBittorrent y
+  Jellyfin solo se fuerzan con "Solucionar".
+- **No actúa** sobre lo frenado a propósito (`control.json` `all` o `parts`, que se vuelve a leer justo antes de actuar), lo apagado en las
+  funciones, lo no instalado ni lo que tenga una acción o actualización en curso. `busy` (el `Set` del actualizador) y el controlador son
+  **uno solo** para las rutas HTTP, el actualizador y el cuidado: los crea `createSharedActions()` (`server.js`) y `service.js` se los pasa
+  a `createDefaultServer` y a `createDefaultCare`. El cuidado usa el controlador sin memoria (no `control.act`): lo que hace no queda como
+  "frenado a propósito". `control.isBusy()` avisa si "Frenar todo" o "Arrancar todo" corre.
+- **`createController` informa `code`:** `permission` (error 5), `already-running` / `already-stopped` (1056 y 1062: los botones siguen
+  tratándolos como éxito silencioso, el cuidado no), `not-responding`, `failed`, `busy`, `aborted`. Acepta `signal` para cortar la espera.
+- **Rutas:** `GET /api/care` (como `/api/status`), `POST /api/care/enabled` (solo la app de la PC, como `/api/setup`) y `POST /api/care/fix`
+  `{ target }` (Origin de la app, el celular con sesión, respeta `control`; 400, 403, 409 `busy` o `stopped`). Una sola acción a la vez
+  (dos "Solucionar" juntos: el segundo es 409).
+- **Revisar la configuración** (`care-repair.js`): solo con `mode: install` y programas de `installedByUs` que respondan (sin ninguno, espera).
+  Usa `applyConnect` y `applyQuality` tal cual (credenciales de `programs.json`, sin Jellyfin, `rotateKey: false` para no rotar la clave de
+  qBittorrent). Todo pasa por `createRepairGate`: solo salen las escrituras de su lista blanca (nunca indexadores ni borrados; un PUT de perfil
+  no baja `minFormatScore`; carpeta raíz solo la elegida; categorías solo dentro de las descargas). `kept` no es problema y un "ya estaba" no
+  es una reparación (`changed` sale de las escrituras que de verdad salieron; `capMovies` y `capEpisodes` ya no escriben si no cambia nada).
+  Una falla pasajera no se informa hasta la segunda revisión fallida (reintenta a los 5 min; con problema, cada 30 min; sin problema, cada 6 h
+  y cuando cambia la versión de un programa). Los textos y el registro no llevan claves ni títulos.
+- **Permisos del instalador** (`backend/setup/elevated.js`, `careLines`; `install.js` pasa `plan.care`): en el único script con
+  administrador, para los servicios de `installedByUs` (Radarr, Sonarr, Prowlarr, Bazarr): `sc.exe failure` (reiniciar a 1, 1 y 5 min) y UN
+  ACE `(A;;LCRPWPLO;;;<SID>)` agregado a la DACL con `sc sdshow` + `sc sdset` (sin duplicar, sin perder la SACL ni otros ACE, sin permiso de
+  cambiar la configuración). El SID de la usuaria se lee ANTES de pedir el permiso y tiene que cumplir `^S-1-5-21-[\d-]+$`; si no, no se
+  escribe nada y queda una nota. Si falla un servicio, se informa y la instalación sigue. Solo corre cuando el script con administrador
+  corre (instalación nueva, servicio por arreglar o firewall por ajustar).
+- **Probar:** nunca contra los programas reales. Los tests de `elevated` corren PowerShell de verdad solo en Windows, con `sc.exe` reemplazado por
+  una función de mentira ANTES de ejecutar (el test comprueba que el texto no tenga `sc.exe`).

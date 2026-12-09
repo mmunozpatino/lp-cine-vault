@@ -18,6 +18,31 @@ export const remoteAddresses = (tailscale) => (tailscale ? ['LocalSubnet', '100.
 // Exit code of the launcher when the person says no to the Windows prompt.
 export const ADMIN_DENIED_CODE = 3;
 
+/** The services of the programs this app installed that the care may start and stop: only these four have a Windows service of their own. */
+export const CARE_SERVICE_IDS = ['radarr', 'sonarr', 'prowlarr', 'bazarr'];
+/** What the user's own account gets on those services: query status (LC), start (RP), stop (WP) and interrogate (LO). NOT change configuration. */
+export const CARE_ACE_RIGHTS = 'LCRPWPLO';
+/** The SID of the Windows user that installs: a local account's, read BEFORE asking for administrator rights. Nothing else is accepted. */
+export const USER_SID = /^S-1-5-21-[\d-]+$/;
+export const careAce = (sid) => `(A;;${CARE_ACE_RIGHTS};;;${sid})`;
+/** The failure actions of those services: restart after 1 minute, again after 1, then after 5; the count resets after a day. */
+export const CARE_FAILURE_ARGS = ['reset=', '86400', 'actions=', 'restart/60000/restart/60000/restart/300000'];
+
+// Pure text work, so it can be tried without touching any service: the service's security descriptor (what `sc sdshow` prints) with
+// one more ACE at the end of its DACL, before the SACL if it has one. The same text if the ACE is already there; $null if the
+// descriptor has no DACL (everybody already has access, or it cannot be read: nothing is written then).
+const SDDL_FUNCTION = [
+  'function Get-ServerSddlWithAce($sd, $ace) {',
+  '  $sd = ([string]$sd).Trim()',
+  '  if ($sd.Contains($ace)) { return $sd }',
+  "  if ($sd.IndexOf('D:') -lt 0) { return $null }",
+  "  $m = [regex]::Match($sd, '(?<=\\))S:')",
+  '  $at = if ($m.Success) { $m.Index } else { $sd.Length }',
+  '  return $sd.Substring(0, $at) + $ace + $sd.Substring($at)',
+  '}',
+];
+export const SDDL_FUNCTION_TEXT = SDDL_FUNCTION.join('\r\n');
+
 const FUNCTIONS = [
   'param([Parameter(Mandatory)][string]$Work)',
   "$ErrorActionPreference = 'Stop'",
@@ -67,6 +92,7 @@ const FUNCTIONS = [
   '  if ($rule) { $rule | Set-NetFirewallRule -Direction Inbound -Action Allow -Enabled True -Profile Any -Protocol TCP -LocalPort $port -RemoteAddress $remote }',
   '  else { New-NetFirewallRule -DisplayName $name -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port -RemoteAddress $remote -Profile Any | Out-Null }',
   '}',
+  ...SDDL_FUNCTION,
 ];
 
 /** The lines that run one installer: hash checked again, then silent. */
@@ -141,13 +167,46 @@ export function serviceLines(ids) {
 }
 
 /**
+ * The permissions the care needs, for each service of `care.services` (only the four that have one): the failure actions and ONE
+ * ACE for the user. The SID is a literal that already passed USER_SID; anything else writes nothing (and says so). If a service
+ * fails, it is reported (`care:<id>` "failed") and the install goes on.
+ */
+export function careLines(care) {
+  if (!care || !Array.isArray(care.services)) return [];
+  const ids = CARE_SERVICE_IDS.filter((id) => care.services.includes(id));
+  if (!ids.length) return [];
+  if (typeof care.sid !== 'string' || !USER_SID.test(care.sid)) return ["Say '_' 'care-skipped' ''"];
+  const ace = ps(careAce(care.sid));
+  const lines = [];
+  for (const id of ids) {
+    const service = ps(programById(id).service);
+    const step = ps(`care:${id}`);
+    lines.push(
+      'try {',
+      `  & sc.exe failure ${service} ${CARE_FAILURE_ARGS.map(ps).join(' ')} | Out-Null`,
+      "  if ($LASTEXITCODE -ne 0) { throw ('sc failure terminó con el código ' + $LASTEXITCODE) }",
+      `  $current = @(& sc.exe sdshow ${service} | Where-Object { $_ -match '^(O|G|D|S):' })`,
+      "  if ($LASTEXITCODE -ne 0 -or $current.Count -ne 1) { throw 'No pude leer los permisos del servicio' }",
+      `  $wanted = Get-ServerSddlWithAce $current[0] ${ace}`,
+      "  if (-not $wanted) { throw 'Los permisos del servicio no tienen la forma esperada' }",
+      `  if ($wanted -ne ([string]$current[0]).Trim()) { & sc.exe sdset ${service} $wanted | Out-Null; if ($LASTEXITCODE -ne 0) { throw ('sc sdset terminó con el código ' + $LASTEXITCODE) } }`,
+      `  Say ${step} 'done' ''`,
+      `} catch { Say ${step} 'failed' ([string]${service} + ': ' + $_.Exception.Message) }`,
+    );
+  }
+  return lines;
+}
+
+/**
  * The whole script. plan: {
  *   steps: [{ id, file, sha256, kind, args, zip }]  the programs to install, with the verified file of each,
  *   services: [ids]    whose Windows service is left Automatic and Running,
  *   narrow: [folders]  where firewall rules the installers added are narrowed to the local network,
  *   dropRules: [names] firewall rules to remove (Bazarr's installer opens it to everyone),
  *   grants: [{ id, folders: [paths] }]  Modify for that service's account on those folders only (no recursion),
- *   firewall: { app, jellyfin, tailscale }  the ports to open to the local network (jellyfin: false if not installed) }
+ *   firewall: { app, jellyfin, tailscale }  the ports to open to the local network (jellyfin: false if not installed),
+ *   care: { sid, services: [ids] }  for those services (only the ones this app installed): restart on failure, and the user `sid`
+ *         (checked against USER_SID) may query, start and stop them: ONE ACE added to the DACL they already have }
  */
 export function installScript(plan) {
   const steps = plan.steps ?? [];
@@ -186,6 +245,7 @@ export function installScript(plan) {
       `} catch { Say ${ps(`grant:${g.id}`)} 'failed' ([string]${service} + ': ' + $_.Exception.Message) }`,
     );
   }
+  lines.push(...careLines(plan.care));
   if (plan.firewall) {
     const remote = psList(remoteAddresses(plan.firewall.tailscale));
     lines.push('try {', `  Set-ServerFirewallRule ${ps(APP_RULE)} ${plan.firewall.app} ${remote}`);
