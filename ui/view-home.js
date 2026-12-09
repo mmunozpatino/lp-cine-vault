@@ -267,7 +267,7 @@ function fixAvailable(fix) {
 /** Le pide al servicio que solucione un programa caído o la configuración (POST /api/care/fix). Un 409 (frenado a propósito u ocupado) se cuenta tal cual. */
 async function runCareFix(target) {
   try {
-    const { status, json } = await apiJson('/api/care/fix', { method: 'POST', body: { target }, timeoutMs: 60000 });
+    const { status, json } = await apiJson('/api/care/fix', { method: 'POST', body: { target }, timeoutMs: 180000 });
     if (json?.care) app.care = json.care;
     if (status === 200 && json.ok !== false) notify(json.message ?? 'Listo', 'ok');
     else notify(json.message ?? json.error ?? 'No se pudo solucionar', status === 409 ? 'info' : 'bad');

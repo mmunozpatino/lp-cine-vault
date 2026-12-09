@@ -518,6 +518,9 @@ function careProblems(care, nameOf, onPurpose) {
       found.push({ key, text: `${name} no arranca`, help: `Windows no me deja prenderlo. Reiniciá la PC. ${what}`, fix: null });
     } else if (program.state === 'gave-up') {
       found.push({ key, text: `${name} no arranca`, help: `Lo intenté ${timesText(program.attempts ?? 0)} y no arranca. ${what}`, fix: { kind: 'care', target: program.id } });
+    } else if (program.reason === 'not-responding' && ['jellyfin', 'qbittorrent'].includes(program.id)) {
+      // A estos dos el servicio nunca los fuerza solo: puede haber alguien mirando o algo bajando.
+      found.push({ key, text: `${name} no responde`, help: `Está prendido pero trabado. Solucionar lo reinicia. ${what}`, fix: { kind: 'care', target: program.id } });
     } else if (working) {
       found.push({ key, text: `${name} se cerró. Lo estoy prendiendo…`, help: what, fix: null });
     } else {

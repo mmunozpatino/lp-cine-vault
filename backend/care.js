@@ -254,6 +254,7 @@ export function createCare({
   /** The act of a pass on one program, with every check made again as late as possible. */
   async function actOn(id, kind) {
     if (stopping || working) return;
+    if (readChoice() === false) return; // Turned off during this pass.
     // "Frenar" on purpose, an off program, an action or an update in course: look again right before acting.
     if (stoppedOnPurpose(safeControl(), id)) {
       records.set(id, newRecord());

@@ -30,9 +30,11 @@ test('the care permissions: failure actions and one ACE for the user, only on th
   assert.ok((lines.match(/\(A;[^)]*\)/g) ?? []).length >= 4);
   for (const found of lines.match(/\(A;[^)]*\)/g) ?? []) assert.equal(found, ACE);
   // The ids that are not on the list are ignored.
-  assert.equal(careLines({ sid: SID, services: ['jellyfin', 'qbittorrent', 'tailscale', 'seerr'] }).length, 0);
+  assert.equal(careLines({ sid: SID, services: ['qbittorrent', 'tailscale', 'seerr'] }).length, 0);
   assert.equal(careLines(null).length, 0);
-  assert.deepEqual(CARE_SERVICE_IDS, ['radarr', 'sonarr', 'prowlarr', 'bazarr']);
+  assert.deepEqual(CARE_SERVICE_IDS, ['jellyfin', 'radarr', 'sonarr', 'prowlarr', 'bazarr']);
+  const media = careLines({ sid: SID, services: ['jellyfin'] }).join('\n');
+  assert.ok(media.includes("if (Get-Service -Name 'JellyfinServer'") && media.includes("sc.exe sdset 'JellyfinServer' $wanted"));
   const only = careLines({ sid: SID, services: ['sonarr'] }).join('\n');
   assert.ok(only.includes("'Sonarr'") && !only.includes("'Radarr'"));
 });

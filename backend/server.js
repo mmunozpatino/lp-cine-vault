@@ -1058,6 +1058,7 @@ export function createCollector(
 // --- Frenar y levantar. Los comandos son fijos: del pedido solo se usa para elegir de esta lista ---
 
 const QBITTORRENT_EXE = 'C:\\Program Files\\qBittorrent\\qbittorrent.exe';
+const JELLYFIN_SERVICE = 'JellyfinServer';
 const JELLYFIN_TRAY_EXE = 'C:\\Program Files\\Jellyfin\\Server\\jellyfin-windows-tray\\Jellyfin.Windows.Tray.exe';
 
 // Frena los node.exe cuya línea de comando contiene alguna de estas rutas fijas (una o varias).
@@ -1088,12 +1089,20 @@ async function powerShellAction(run, script, config) {
 }
 
 /** Starts or stops a Windows service. Returns null, or 'already-running' / 'already-stopped' (silent success for the buttons, but the care tells them apart). */
-async function windowsService(verb, service, run, config) {
+async function windowsService(verb, service, run, config, retries = 10) {
   try {
     await run('sc.exe', [verb, service], { timeoutMs: config.actionCommandTimeoutMs });
     return null;
   } catch (error) {
-    if (error.code === 1056) return 'already-running'; // Ya estaba levantado.
+    if (error.code === 1056) {
+      // It may still be closing (a stop right before): wait for it and ask again instead of taking it as running.
+      const now = verb === 'start' && retries > 0 ? await windowsServiceRunning(service, run, config) : true;
+      if (now === 'transition' || now === false) {
+        await new Promise((resolve) => setTimeout(resolve, config.serviceRetryMs ?? 2000));
+        return windowsService(verb, service, run, config, retries - 1);
+      }
+      return 'already-running';
+    }
     if (error.code === 1062) return 'already-stopped'; // Ya estaba frenado.
     if (error.code === 5) {
       throw new ProbeError('error', 'Windows no da permiso: hay que otorgarlo una vez como administrador', 'permission');
@@ -1154,8 +1163,9 @@ const CONTROLS = {
   },
   jellyfin: {
     stopWarning: 'Se corta lo que se esté viendo. Se fuerza el cierre, porque no tiene otra forma sin su clave.',
-    start: (run, config) => openProgram(JELLYFIN_TRAY_EXE, run, config),
-    stop: (run, config) => powerShellAction(run, STOP_JELLYFIN, config),
+    // The app's installer leaves Jellyfin as a Windows service; installed by hand it may be a tray program.
+    start: async (run, config) => ((await windowsServiceRunning(JELLYFIN_SERVICE, run, config)) === null ? openProgram(JELLYFIN_TRAY_EXE, run, config) : windowsService('start', JELLYFIN_SERVICE, run, config)),
+    stop: async (run, config) => ((await windowsServiceRunning(JELLYFIN_SERVICE, run, config)) === null ? powerShellAction(run, STOP_JELLYFIN, config) : windowsService('stop', JELLYFIN_SERVICE, run, config)),
   },
   // Matches C:\Seerr\node\node.exe and C:\Develop\seerr\node\node.exe: PowerShell's -like ignores case.
   seerr: taskControl('Seerr', '\\seerr\\node\\node.exe', 'No se podrán hacer pedidos hasta que lo levantes.'),
@@ -3946,7 +3956,8 @@ export function createDefaultSources({ features, log = () => {} }) {
 async function windowsServiceRunning(service, run, config) {
   try {
     const out = await run('sc.exe', ['query', service], { timeoutMs: config.commandTimeoutMs });
-    const code = /STATE\s*:\s*(\d)/.exec(String(out))?.[1];
+    // The label changes with the language of Windows ("ESTADO"); the name of the state does not.
+    const code = /:\s*([1-7])\s+(?:STOPPED|START_PENDING|STOP_PENDING|RUNNING|CONTINUE_PENDING|PAUSE_PENDING|PAUSED)\b/.exec(String(out))?.[1];
     if (code === '4') return true;
     if (code === '1') return false;
     return code ? 'transition' : null;
@@ -3955,7 +3966,19 @@ async function windowsServiceRunning(service, run, config) {
   }
 }
 
-const CARE_SERVICES = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', bazarr: 'Bazarr' };
+const CARE_SERVICES = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', bazarr: 'Bazarr', jellyfin: JELLYFIN_SERVICE };
+
+/** Radarr, Sonarr and Prowlarr update themselves with "<Name>.Update.exe": starting them in the middle could break the update. */
+async function isSelfUpdating(id, run, config) {
+  if (!UPDATABLE[id]) return false;
+  const image = `${CARE_SERVICES[id]}.Update.exe`;
+  try {
+    const out = await run('tasklist.exe', ['/FI', `IMAGENAME eq ${image}`, '/NH', '/FO', 'CSV'], { timeoutMs: config.commandTimeoutMs });
+    return String(out).toLowerCase().includes(`"${image.toLowerCase()}"`);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * What the care looks at: `probe(id)` -> { state, version, running }. `state` is the usual one of the status ('down' when it does not
@@ -3965,9 +3988,10 @@ const CARE_SERVICES = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr'
 export function createCareProbe(config, { run = runCommand } = {}) {
   return async function careProbe(id) {
     const part = PARTS.find((candidate) => candidate.id === id);
-    if (!part || !CARE_SERVICES[id] && !['qbittorrent', 'jellyfin'].includes(id)) throw new Error('not cared');
+    if (!part || !CARE_SERVICES[id] && id !== 'qbittorrent') throw new Error('not cared');
     const result = await probePart(part, config, run);
-    const running = result.state === 'down' && CARE_SERVICES[id] ? await windowsServiceRunning(CARE_SERVICES[id], run, config) : null;
+    let running = result.state === 'down' && CARE_SERVICES[id] ? await windowsServiceRunning(CARE_SERVICES[id], run, config) : null;
+    if (result.state === 'down' && (await isSelfUpdating(id, run, config))) running = 'transition';
     return { state: result.state, version: typeof result.version === 'string' ? result.version : null, running };
   };
 }

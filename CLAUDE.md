@@ -419,7 +419,7 @@ los tests (`test/care*.test.js`, con `test/care-fakes.js`) corren con programas,
   Una falla pasajera no se informa hasta la segunda revisión fallida (reintenta a los 5 min; con problema, cada 30 min; sin problema, cada 6 h
   y cuando cambia la versión de un programa). Los textos y el registro no llevan claves ni títulos.
 - **Permisos del instalador** (`backend/setup/elevated.js`, `careLines`; `install.js` pasa `plan.care`): en el único script con
-  administrador, para los servicios de `installedByUs` (Radarr, Sonarr, Prowlarr, Bazarr): `sc.exe failure` (reiniciar a 1, 1 y 5 min) y UN
+  administrador, para los servicios de `installedByUs` (Jellyfin si quedó como servicio, Radarr, Sonarr, Prowlarr, Bazarr): `sc.exe failure` (reiniciar a 1, 1 y 5 min) y UN
   ACE `(A;;LCRPWPLO;;;<SID>)` agregado a la DACL con `sc sdshow` + `sc sdset` (sin duplicar, sin perder la SACL ni otros ACE, sin permiso de
   cambiar la configuración). El SID de la usuaria se lee ANTES de pedir el permiso y tiene que cumplir `^S-1-5-21-[\d-]+$`; si no, no se
   escribe nada y queda una nota. Si falla un servicio, se informa y la instalación sigue. Solo corre cuando el script con administrador

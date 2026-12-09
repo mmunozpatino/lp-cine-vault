@@ -146,7 +146,7 @@ function buildPermissions() {
       benefit('Instalar los programas oficiales', 'Jellyfin, Radarr, Sonarr, Prowlarr, qBittorrent y Bazarr. No vas a tener que abrirlos.'),
       benefit('Permitir el acceso desde tu wifi', 'Solo a la app y a Jellyfin. No se abre nada a internet.'),
       benefit('Arrancar con la PC', 'Así los pedidos siguen aunque cierres la app.'),
-      benefit('Dejar que la app prenda y frene Radarr, Sonarr, Prowlarr y Bazarr', 'Así los vuelve a prender sola si alguno se cierra.'),
+      benefit('Dejar que la app prenda y frene Jellyfin, Radarr, Sonarr, Prowlarr y Bazarr', 'Así los vuelve a prender sola si alguno se cierra.'),
     ),
     h(
       'div',

@@ -18,8 +18,8 @@ export const remoteAddresses = (tailscale) => (tailscale ? ['LocalSubnet', '100.
 // Exit code of the launcher when the person says no to the Windows prompt.
 export const ADMIN_DENIED_CODE = 3;
 
-/** The services of the programs this app installed that the care may start and stop: only these four have a Windows service of their own. */
-export const CARE_SERVICE_IDS = ['radarr', 'sonarr', 'prowlarr', 'bazarr'];
+/** The services of the programs this app installed that the care may start and stop: only these have a Windows service of their own. */
+export const CARE_SERVICE_IDS = ['jellyfin', 'radarr', 'sonarr', 'prowlarr', 'bazarr'];
 /** What the user's own account gets on those services: query status (LC), start (RP), stop (WP) and interrogate (LO). NOT change configuration. */
 export const CARE_ACE_RIGHTS = 'LCRPWPLO';
 /** The SID of the Windows user that installs: a local account's, read BEFORE asking for administrator rights. Nothing else is accepted. */
@@ -167,7 +167,7 @@ export function serviceLines(ids) {
 }
 
 /**
- * The permissions the care needs, for each service of `care.services` (only the four that have one): the failure actions and ONE
+ * The permissions the care needs, for each service of `care.services` (only the ones that have one): the failure actions and ONE
  * ACE for the user. The SID is a literal that already passed USER_SID; anything else writes nothing (and says so). If a service
  * fails, it is reported (`care:<id>` "failed") and the install goes on.
  */
@@ -182,7 +182,8 @@ export function careLines(care) {
     const service = ps(programById(id).service);
     const step = ps(`care:${id}`);
     lines.push(
-      'try {',
+      // Jellyfin may be a tray program instead of a service: then there is nothing to give.
+      id === 'jellyfin' ? `if (Get-Service -Name ${service} -ErrorAction SilentlyContinue) { try {` : 'try {',
       `  & sc.exe failure ${service} ${CARE_FAILURE_ARGS.map(ps).join(' ')} | Out-Null`,
       "  if ($LASTEXITCODE -ne 0) { throw ('sc failure terminó con el código ' + $LASTEXITCODE) }",
       `  $current = @(& sc.exe sdshow ${service} | Where-Object { $_ -match '^(O|G|D|S):' })`,
@@ -191,7 +192,7 @@ export function careLines(care) {
       "  if (-not $wanted) { throw 'Los permisos del servicio no tienen la forma esperada' }",
       `  if ($wanted -ne ([string]$current[0]).Trim()) { & sc.exe sdset ${service} $wanted | Out-Null; if ($LASTEXITCODE -ne 0) { throw ('sc sdset terminó con el código ' + $LASTEXITCODE) } }`,
       `  Say ${step} 'done' ''`,
-      `} catch { Say ${step} 'failed' ([string]${service} + ': ' + $_.Exception.Message) }`,
+      `} catch { Say ${step} 'failed' ([string]${service} + ': ' + $_.Exception.Message) }${id === 'jellyfin' ? ' }' : ''}`,
     );
   }
   return lines;
