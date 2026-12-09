@@ -560,6 +560,7 @@ export function createCare({
     }
     if (outcome === 'busy') return reply(409, false, 'busy', `${name} ya tiene una acción en curso.`);
     if (outcome === 'aborted') return reply(503, false, 'aborted', 'El servicio se está cerrando.');
+    restartingId = null; // Over: the answer below already shows how it ended.
     settle(id, kind, outcome, true);
     if (outcome === 'ok') return [200, { ok: true, message: `${name} volvió a andar.`, care: await info() }];
     addHistory('failed', id, `No pude arreglar ${name}.`);
