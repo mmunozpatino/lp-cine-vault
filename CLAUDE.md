@@ -149,7 +149,7 @@ Pantallas: **Inicio**, **Pedir**, **Pedidos**, **Fuentes** y **Ajustes** (menú 
 más **Ajustes avanzados** (solo PC, `#avanzados`, se entra desde Ajustes). Todo en español.
 
 - **Sin paso de armado:** scripts clásicos que comparten globales, cargados en este orden desde `index.html`: `dom`, `protocol`, `qr`,
-  `logic`, `conn`, `state`, `actions`, `gates`, `update`, `tools`, `view-home`, `view-pedir`, `view-orders`, `view-sources`, `view-settings`, `view-advanced`, `main`.
+  `logic`, `remote-logic`, `conn`, `remote`, `state`, `actions`, `gates`, `update`, `tools`, `view-home`, `view-pedir`, `view-orders`, `view-sources`, `view-settings`, `view-advanced`, `main`.
   Un nombre global repetido entre archivos rompe todo el script (`Identifier ... has already been declared`): al agregar uno, buscarlo.
 - **`logic.js`:** las reglas puras, sin DOM ni red, y lo único que prueban los tests de la interfaz (`test/ui.test.js`, `test/ui-logic.test.js`
   y `test/features.test.js` lo cargan como texto). El semáforo de Inicio es `homeStatus` (verde "Todo anda", amarillo con el problema y
@@ -469,3 +469,19 @@ celular --HTTPS--> Worker (remote/) -> Durable Object Relay <==WebSocket salient
 - **Probar:** `test/remote-*.test.js` (con `test/remote-fakes.js`: WebSocket, temporizadores y archivos simulados) y el de punta a punta
   (`test/remote-e2e.test.js`: celular con WebCrypto -> Worker simulado -> módulo -> respuesta descifrada). **Nunca** conectar el servicio a un relevo
   real ni arrancarlo con la carpeta de datos real desde una prueba.
+
+### Fuera de casa: la interfaz
+
+- **PC, Ajustes → "Fuera de casa":** dirección del relevo ("Probar y guardar"), estado, prender o apagar, celulares activados con "Quitar", y
+  "Cómo publicar tu propio relevo". **Celular en casa:** "Usar fuera de casa" (`/api/remote/my-phone`) guarda `{ u, h, d, k, n }` en
+  `localStorage` `lp-cine-vault:fuera`, aparte del emparejamiento; "Dejar de usar" y "Olvidar esta PC" lo borran.
+- **`ui/remote-logic.js`** (puro: lista blanca `remoteCallFor`, AAD, AES-GCM con WebCrypto, errores) y **`ui/remote.js`** (contador guardado ANTES de
+  mandar, un pedido por vez). `conn.js` desvía al relevo solo cuando no encuentra la PC; cualquier otra llamada falla sin salir del celular.
+- **Modo remoto:** barra "Fuera de casa", solo Pedir, Pedidos (solo "Cancelar" en lo que espera; "Pedido desde afuera" para `remoto`) y Ajustes
+  mínimo. Vuelve solo al modo normal al encontrar la PC.
+- **CSP:** `connect-src 'self' http: https:`: la dirección del relevo es de cada persona y no se puede fijar; `remote.js` la valida antes de usarla.
+- **Vista previa:** `?scenario=remote|remote-off|remote-down&mobile=1` (relevo simulado con cifrado real y clave inventada).
+- **`test/remote-cross.test.js`** prueba el código real del celular contra el de la PC (cifrado en los dos sentidos y la misma lista blanca).
+  Probado también con `npx wrangler dev` (el programa de Cloudflare, solo en 127.0.0.1, sin publicar): PC apagada, preflight CORS, pedido cifrado
+  ida y vuelta, clave falsa rechazada y segunda PC con otra clave rechazada.
+
