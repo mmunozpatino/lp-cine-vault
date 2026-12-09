@@ -29,7 +29,7 @@ function buildShell() {
   const nav = h('ol', { 'aria-label': 'Pasos' }, SETUP_NAV.map((item, index) => h('li', { 'data-id': item.id }, h('span', { class: 'num', text: String(index + 1) }), item.label)));
   nodes.nav = nav;
   nodes.version = h('p', { class: 'version' });
-  const side = h('aside', { class: 'side' }, h('div', { class: 'brand' }, reelLogo(48), h('strong', { text: 'LP Cine Vault' })), nav, nodes.version);
+  const side = h('aside', { class: 'side' }, h('div', { class: 'brand' }, reelLogo(48), h('strong', { text: 'LP Cine Vault 2.0' })), nav, nodes.version);
   nav.className = 'steps';
 
   screens.welcome = buildWelcome();
@@ -144,7 +144,7 @@ function renderWelcome() {
           'div',
           { class: 'card warn' },
           h('strong', { text: 'Windows puede bloquear la instalación' }),
-          h('span', { class: 'soft small', text: 'Esta PC tiene activado el Control inteligente de aplicaciones, que frena programas sin firma, como varios de los que usa LP Cine Vault. Podés probar igual: si bloquea alguno, te avisamos.' }),
+          h('span', { class: 'soft small', text: 'Esta PC tiene activado el Control inteligente de aplicaciones, que frena programas sin firma, como varios de los que usa LP Cine Vault 2.0. Podés probar igual: si bloquea alguno, te avisamos.' }),
           h('span', { class: 'soft small', text: 'Está en Seguridad de Windows, en Control de aplicaciones y navegador. Desactivarlo le saca una protección a toda la PC y puede que después no se pueda volver a activar: si tenés dudas, mejor instalá en otra.' }),
         ),
       );
@@ -209,7 +209,7 @@ async function checkNewerVersion() {
 function setAdoptMode(on) {
   state.adopt = on;
   const refs = screens.password.refs;
-  setText(refs.head.refs.lead, on ? 'Elegí con qué usuario y contraseña vas a entrar a LP Cine Vault. El servidor que ya está se usa tal como está.' : 'Es la única que vas a necesitar. Sirve para entrar desde el celular y para borrar pedidos.');
+  setText(refs.head.refs.lead, on ? 'Elegí con qué usuario y contraseña vas a entrar a LP Cine Vault 2.0. El servidor que ya está se usa tal como está.' : 'Es la única que vas a necesitar. Sirve para entrar desde el celular y para borrar pedidos.');
 }
 
 function useExisting() {

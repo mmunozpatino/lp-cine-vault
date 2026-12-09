@@ -17,7 +17,7 @@ export const validPassword = (p) => typeof p === 'string' && p.length >= 8 && p.
 
 // Spanish for the server and for what Jellyfin looks up about each movie and series.
 export const JELLYFIN_LANGUAGE = { UICulture: 'es-AR', MetadataCountryCode: 'AR', PreferredMetadataLanguage: 'es' };
-const JELLYFIN_CLIENT = 'MediaBrowser Client="LP Cine Vault", Device="Instalador", DeviceId="lp-cine-vault-setup", Version="1"';
+const JELLYFIN_CLIENT = 'MediaBrowser Client="LP Cine Vault 2.0", Device="Instalador", DeviceId="lp-cine-vault-2-setup", Version="1"';
 
 /** Jellyfin's API for this run (ctx: fetchImpl and ports), with a session token or without one. */
 export const jellyfin = (ctx, token) => client(ctx.fetchImpl, appUrl('jellyfin', ctx), { Authorization: token ? `${JELLYFIN_CLIENT}, Token="${token}"` : JELLYFIN_CLIENT });

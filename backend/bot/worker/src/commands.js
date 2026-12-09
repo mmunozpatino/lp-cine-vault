@@ -1,4 +1,4 @@
-// The bot's command list for Telegram's menu. The bot of LP Cine Vault (agent/simple.js) sets it when it starts.
+// The bot's command list for Telegram's menu. The bot of LP Cine Vault 2.0 (agent/simple.js) sets it when it starts.
 export const BOT_COMMANDS = [
   { command: 'movie', description: 'Buscar una película' },
   { command: 'series', description: 'Buscar una serie' },

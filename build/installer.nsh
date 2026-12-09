@@ -1,15 +1,15 @@
-﻿; Instalador y desinstalador de LP Cine Vault (NSIS, de un clic y por usuario).
+﻿; Instalador y desinstalador de LP Cine Vault 2.0 (NSIS, de un clic y por usuario).
 ;
-; INSTALAR: se abre LP-Cine-Vault-Setup.exe, instala sin preguntas y abre la app, que muestra su asistente (electron/setup.cjs).
+; INSTALAR: se abre LP-Cine-Vault-2-Setup.exe, instala sin preguntas y abre la app, que muestra su asistente (electron/setup.cjs).
 ; ACTUALIZAR: la app corre este mismo instalador con "--updated /S --force-run" y conserva los datos. Electron-builder además corre
 ;   el desinstalador viejo con "/S ... --updated": en ese camino NUNCA aparece nada ni se borra nada.
 ; DESINSTALAR: desde Windows (Aplicaciones) o desde Ajustes. Antes de frenar o borrar cualquier cosa se abre la ventana de la
-;   app ("LP Cine Vault.exe --uninstall"), que pregunta qué quitar. Si se cancela (código de salida distinto de 0), se aborta sin
+;   app ("LP Cine Vault 2.0.exe --uninstall"), que pregunta qué quitar. Si se cancela (código de salida distinto de 0), se aborta sin
 ;   haber tocado nada. Silencioso (/S): solo la app, sin ventana y sin borrar datos.
 ;
 ; Cierre del servicio de fondo: corre con el mismo .exe que la app, con un supervisor que lo vuelve a levantar si se cae. Por eso
 ; primero se le pide frenar de verdad (se deja service.stop en la carpeta de datos y se espera a que service.lock desaparezca,
-; hasta 10 segundos) y recién después se cierra lo que quede. El cierre forzado es solo de "LP Cine Vault.exe": nunca toca a la
+; hasta 10 segundos) y recién después se cierra lo que quede. El cierre forzado es solo de "LP Cine Vault 2.0.exe": nunca toca a la
 ; app anterior ("LP Media Center"). Si no hay servicio andando (no hay service.lock), no espera nada.
 
 !include "WordFunc.nsh"
@@ -20,18 +20,18 @@
 Var pid
 
 !macro lpStopService id
-  IfFileExists "$PROFILE\.lp-cine-vault\service.lock" 0 lpNoService_${id}
-  FileOpen $0 "$PROFILE\.lp-cine-vault\service.stop" w
+  IfFileExists "$PROFILE\.lp-cine-vault-2\service.lock" 0 lpNoService_${id}
+  FileOpen $0 "$PROFILE\.lp-cine-vault-2\service.stop" w
   FileClose $0
   StrCpy $1 0
   lpWait_${id}:
-    IfFileExists "$PROFILE\.lp-cine-vault\service.lock" 0 lpNoService_${id}
+    IfFileExists "$PROFILE\.lp-cine-vault-2\service.lock" 0 lpNoService_${id}
     IntOp $1 $1 + 1
     IntCmp $1 50 lpNoService_${id} 0 lpNoService_${id}
     Sleep 200
     Goto lpWait_${id}
   lpNoService_${id}:
-  nsExec::Exec 'taskkill /F /IM "LP Cine Vault.exe"'
+  nsExec::Exec 'taskkill /F /IM "LP Cine Vault 2.0.exe"'
   Sleep 1000
 !macroend
 
@@ -80,7 +80,7 @@ Var pid
   StrCmp $R9 1 0 lpNoPrevious
   IfSilent lpDowngradeQuit lpDowngradeAsk
   lpDowngradeAsk:
-    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Ya tenés instalada una versión más nueva de LP Cine Vault (la $R8).$\r$\n$\r$\nEste instalador es de la ${VERSION}: si seguís, vas a volver a una versión anterior.$\r$\n$\r$\n¿Querés instalarla igual?" IDYES lpNoPrevious
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Ya tenés instalada una versión más nueva de LP Cine Vault 2.0 (la $R8).$\r$\n$\r$\nEste instalador es de la ${VERSION}: si seguís, vas a volver a una versión anterior.$\r$\n$\r$\n¿Querés instalarla igual?" IDYES lpNoPrevious
   lpDowngradeQuit:
     SetErrorLevel 1
     Quit

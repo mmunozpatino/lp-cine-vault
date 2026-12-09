@@ -1,7 +1,7 @@
-﻿# Guarda la clave de API de Jellyfin para LP Cine Vault, sin mostrarla en pantalla ni en registros.
+﻿# Guarda la clave de API de Jellyfin para LP Cine Vault 2.0, sin mostrarla en pantalla ni en registros.
 # Correr desde una pestaña del panel Terminal: la clave se pega acá, nunca en el chat.
 $ErrorActionPreference = 'Stop'
-$dir = Join-Path $env:USERPROFILE '.lp-cine-vault'
+$dir = Join-Path $env:USERPROFILE '.lp-cine-vault-2'
 $file = Join-Path $dir 'jellyfin.key'
 # Jellyfin's port: `ports.jellyfin` in the bot's config (%USERPROFILE%\.cine-vault\config.json, or the old .pelis-bot
 # one), if it is an integer between 1024 and 65535; otherwise the usual 8096. Same rule as backend/ports.cjs.

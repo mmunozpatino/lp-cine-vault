@@ -1,4 +1,4 @@
-// Backend de LP Cine Vault: un solo script, solo con módulos nativos de Node.
+// Backend de LP Cine Vault 2.0: un solo script, solo con módulos nativos de Node.
 // Consulta los programas de esta PC y entrega el estado en GET /api/status. Frena o levanta un programa
 // con POST /api/parts/<id>/stop o /start, y actualiza Radarr, Sonarr y Prowlarr con /api/parts/<id>/update. Las claves se leen en cada consulta, viajan solo en cabeceras
 // hacia 127.0.0.1 y nunca salen en una respuesta.
@@ -38,7 +38,7 @@ const DATA_DIR = dataDir();
 // La interfaz de Electron se sirve desde este origen. Nadie más puede leer el backend desde un
 // navegador: sin esto, cualquier página abierta en la PC podría pedirle el estado a 127.0.0.1.
 // http://localhost, sin puerto, es el origen fijo de la app de Android.
-const ALLOWED_ORIGINS = ['app://lp-cine-vault', 'http://localhost'];
+const ALLOWED_ORIGINS = ['app://lp-cine-vault-2', 'http://localhost'];
 
 // Fuera de AppData, que en esta PC está virtualizado para las herramientas de la app de Claude.
 const AUTH_FILE = path.join(DATA_DIR, 'auth.json');
@@ -1649,7 +1649,7 @@ const PAIRING_MAX_FAILURES = 5;
 const PAIRING_MAX_STARTS = 20;
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_LOCK_MS = 60 * 1000;
-const ADMIN_MISSING = 'Todavía no hay administrador de LP Cine Vault: configuralo en la app de la PC.';
+const ADMIN_MISSING = 'Todavía no hay administrador de LP Cine Vault 2.0: configuralo en la app de la PC.';
 /** Nombre que se muestra de un dispositivo: sin caracteres de control y de hasta 60 letras. */
 export function cleanDeviceName(name) {
   return typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
@@ -1738,7 +1738,7 @@ export function createAuth({ file = AUTH_FILE, now = Date.now } = {}) {
       loginFailures.clear(); // Con la contraseña nueva, los intentos fallidos de antes no cuentan.
       save();
       const message = created
-        ? `Listo: ${data.user} es el administrador de LP Cine Vault.`
+        ? `Listo: ${data.user} es el administrador de LP Cine Vault 2.0.`
         : `Contraseña restablecida para ${data.user}.${closed ? ' Los celulares y tablets tienen que volver a iniciar sesión.' : ''}`;
       return [200, { ok: true, created, message }];
     },
@@ -1825,7 +1825,7 @@ export function createAuth({ file = AUTH_FILE, now = Date.now } = {}) {
     },
 
     /**
-     * La contraseña del administrador de LP Cine Vault, pedida de nuevo para algo delicado: borrar un pedido, autorizar
+     * La contraseña del administrador de LP Cine Vault 2.0, pedida de nuevo para algo delicado: borrar un pedido, autorizar
      * un código de Jellyfin o desconectar un dispositivo. Vale también desde esta PC, donde no se pide login, y tiene su
      * propio límite de intentos.
      */
@@ -2762,11 +2762,11 @@ export function createFolderFixer(
 }
 
 // --- Jellyfin: acceso rápido, dispositivos, quién está mirando y actividad ---
-// Necesita una clave de API de Jellyfin (Panel → Claves de API) en ~/.lp-cine-vault/jellyfin.key. Es de administrador:
+// Necesita una clave de API de Jellyfin (Panel → Claves de API) en ~/.lp-cine-vault-2/jellyfin.key. Es de administrador:
 // solo viaja en cabeceras hacia 127.0.0.1 y nunca sale en una respuesta ni en un registro. Autorizar un código de acceso
 // rápido y desconectar un dispositivo piden además la contraseña del panel (en createApp).
 
-const JELLYFIN_CLIENT = 'LP Cine Vault';
+const JELLYFIN_CLIENT = 'LP Cine Vault 2.0';
 const QUICK_CODE = /^\d{6}$/;
 const JELLYFIN_ID = /^[a-f0-9]{32}$/i;
 

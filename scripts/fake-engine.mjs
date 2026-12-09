@@ -96,7 +96,7 @@ export async function runFakeEngine({ scenario = 'ok', command, input = {}, emit
 
   if (command === 'uninstall-plan') {
     const ours = scenario === 'existing' ? [] : PROGRAMS.map(([id, name]) => ({ id, name }));
-    return ok({ programs: ours, downloads: ours.length ? 'D:\\Descargas' : null, kept: ['Tus películas y series', 'Lo que ya estaba instalado antes de LP Cine Vault'] });
+    return ok({ programs: ours, downloads: ours.length ? 'D:\\Descargas' : null, kept: ['Tus películas y series', 'Lo que ya estaba instalado antes de LP Cine Vault 2.0'] });
   }
 
   if (command === 'uninstall') {
@@ -133,7 +133,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const scenario = process.env.LP_CINE_VAULT_FAKE || 'ok';
   const delay = Number(process.env.LP_CINE_VAULT_FAKE_DELAY ?? 400);
   // Cada corrida es un proceso nuevo: "ya se intentó" se recuerda con un archivo temporal (se borra al revisar la PC).
-  const marker = join(tmpdir(), 'lp-cine-vault-fake-attempt');
+  const marker = join(tmpdir(), 'lp-cine-vault-2-fake-attempt');
   const command = process.argv[2];
   if (command === 'inspect') rmSync(marker, { force: true });
   const attempt = existsSync(marker) ? 1 : 0;

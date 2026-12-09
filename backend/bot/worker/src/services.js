@@ -35,7 +35,7 @@ const WAITING_REQUESTS = { radarr: 'Los pedidos de películas', sonarr: 'Los ped
 // The agent only sends one of these words, never an error text.
 const FAILURE_REASONS = {
   permission: (verb, name) =>
-    `🔒 No pude ${verb} ${name}: Windows no da permiso para controlarlo desde LP Cine Vault. Hay que darle a la cuenta de la PC permiso para iniciar y detener ese servicio de Windows.`,
+    `🔒 No pude ${verb} ${name}: Windows no da permiso para controlarlo desde LP Cine Vault 2.0. Hay que darle a la cuenta de la PC permiso para iniciar y detener ese servicio de Windows.`,
   needs_confirmation: (verb, name) =>
     `⚠️ No pude ${verb} ${name}. Si está bajando algo, puede estar pidiendo confirmación en la pantalla de la PC. No lo cierro a la fuerza para no dañar las descargas.`,
 };
@@ -99,7 +99,7 @@ export function createServices({ telegram, setMeta, json }) {
     // Only what the PC watches: it ignores commands for anything else.
     const watched = Object.entries(CONTROLLABLE).filter(([service]) => Object.hasOwn(snapshot.services, service));
     if (!watched.length) {
-      await telegram(env, 'sendMessage', { chat_id: chatId, text: 'ℹ️ La PC no vigila ningún servicio, así que no hay nada para prender o apagar. Se elige en Ajustes → Telegram en LP Cine Vault.' });
+      await telegram(env, 'sendMessage', { chat_id: chatId, text: 'ℹ️ La PC no vigila ningún servicio, así que no hay nada para prender o apagar. Se elige en Ajustes → Telegram en LP Cine Vault 2.0.' });
       return;
     }
     const off = await intentionallyOff(env);
@@ -158,7 +158,7 @@ export function createServices({ telegram, setMeta, json }) {
     }
     if (!Object.hasOwn(snapshot.services, service)) {
       await answer('No se vigila');
-      await telegram(env, 'sendMessage', { chat_id: chatId, text: `ℹ️ La PC no vigila ${name}, así que no lo puedo prender ni apagar. Se elige en Ajustes → Telegram en LP Cine Vault.` });
+      await telegram(env, 'sendMessage', { chat_id: chatId, text: `ℹ️ La PC no vigila ${name}, así que no lo puedo prender ni apagar. Se elige en Ajustes → Telegram en LP Cine Vault 2.0.` });
       return;
     }
 

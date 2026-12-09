@@ -1,6 +1,6 @@
 {
-  "appId": "ar.lp.cinevault",
-  "appName": "LP Cine Vault",
+  "appId": "ar.lp.cinevault2",
+  "appName": "LP Cine Vault 2.0",
   "webDir": "ui",
   "server": {
     "androidScheme": "http",

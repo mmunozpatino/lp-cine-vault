@@ -31,12 +31,12 @@ const until = async (check, ms = 5000) => {
 };
 
 describe('identidad propia', () => {
-  test('puerto 8797 y carpeta .lp-cine-vault, con cambios solo desde el entorno', () => {
+  test('puerto 8797 y carpeta .lp-cine-vault-2, con cambios solo desde el entorno', () => {
     assert.equal(paths.servicePort({}), 8797);
     assert.equal(paths.servicePort({ LP_CINE_VAULT_PORT: '18797' }), 18797, 'un puerto válido se puede pedir para pruebas');
     assert.equal(paths.servicePort({ LP_CINE_VAULT_PORT: 'abc' }), 8797);
     assert.equal(paths.servicePort({ LP_CINE_VAULT_PORT: '80' }), 8797);
-    assert.equal(path.basename(paths.dataDir({})), '.lp-cine-vault');
+    assert.equal(path.basename(paths.dataDir({})), '.lp-cine-vault-2');
     assert.equal(paths.dataDir({ LP_CINE_VAULT_DATA: tempDir() }).startsWith(os.tmpdir()), true);
     assert.equal(paths.serviceHost({}), '0.0.0.0');
     assert.equal(paths.serviceHost({ LP_CINE_VAULT_HOST: '127.0.0.1' }), '127.0.0.1');
@@ -168,7 +168,7 @@ describe('GET /api/service', () => {
 
   test('sigue las reglas de /api/status: sin sesión desde la red no, desde la PC sí, solo GET', async () => {
     const server = createApp(async () => ({ parts: [] }), {
-      allowedOrigins: ['app://lp-cine-vault'],
+      allowedOrigins: ['app://lp-cine-vault-2'],
       auth: { isValidToken: () => false, adminInfo: () => null },
       service,
     });
@@ -477,12 +477,12 @@ describe('la app de Windows y el servicio', () => {
     const child = { on() {}, unref() { calls.push('unref'); } };
     electronBackend.startBackend(String.raw`C:\Apps\LP\resources\app.asar`, {
       version: '0.1.5',
-      execPath: 'C:\\Apps\\LP Cine Vault.exe',
+      execPath: 'C:\\Apps\\LP Cine Vault 2.0.exe',
       env: { PATH: 'x' },
       spawnImpl: (exe, args, options) => { calls.push([exe, args, options]); return child; },
     });
     const [exe, args, options] = calls[0];
-    assert.equal(exe, 'C:\\Apps\\LP Cine Vault.exe');
+    assert.equal(exe, 'C:\\Apps\\LP Cine Vault 2.0.exe');
     assert.deepEqual(args, [String.raw`C:\Apps\LP\resources\app.asar.unpacked\backend\supervisor.js`]);
     assert.equal(options.detached, true);
     assert.equal(options.windowsHide, true);
@@ -499,10 +499,10 @@ describe('la app de Windows y el servicio', () => {
     assert.deepEqual(seen, [{ dir: 'C:\\datos', waitMs: 50 }]);
   });
 
-  test('el instalador cierra el servicio antes y solo toca LP Cine Vault.exe', () => {
+  test('el instalador cierra el servicio antes y solo toca LP Cine Vault 2.0.exe', () => {
     const nsh = fs.readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8');
     const kills = nsh.match(/taskkill[^\n]*/g);
-    assert.deepEqual(kills, ['taskkill /F /IM "LP Cine Vault.exe"\'']);
+    assert.deepEqual(kills, ['taskkill /F /IM "LP Cine Vault 2.0.exe"\'']);
     assert.match(nsh, /service\.stop/);
     assert.match(nsh, /service\.lock/);
     assert.ok(nsh.indexOf('service.stop') < nsh.indexOf('taskkill /F'));
@@ -524,6 +524,6 @@ describe('publicación', () => {
 
   test('publica v0.1.<corrida> con los tres archivos de siempre', () => {
     assert.match(workflow, /LP_VERSION: 0\.1\.\$\{\{ github\.run_number \}\}/);
-    for (const name of ['LP-Cine-Vault.apk', 'LP-Cine-Vault-Setup.exe', 'version.json']) assert.ok(workflow.includes(name), name);
+    for (const name of ['LP-Cine-Vault-2.apk', 'LP-Cine-Vault-2-Setup.exe', 'version.json']) assert.ok(workflow.includes(name), name);
   });
 });

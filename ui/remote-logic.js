@@ -205,9 +205,9 @@ function remoteMobileView(info, activated, { away = false } = {}) {
 /** Los pasos para publicar el relevo propio (los mismos que el README de remote/). */
 const REMOTE_PUBLISH_STEPS = [
   'Creá una cuenta gratuita en Cloudflare (cloudflare.com) y tené Node instalado en la PC.',
-  'Bajá el repo de LP Cine Vault desde GitHub y abrí una terminal dentro de su carpeta remote.',
+  'Bajá el repo de LP Cine Vault 2.0 desde GitHub y abrí una terminal dentro de su carpeta remote.',
   'Corré: npx wrangler login (se abre el navegador para que entres a tu cuenta).',
-  'Corré: npx wrangler deploy. Al terminar muestra la dirección del relevo, algo como https://lp-cine-vault-remoto.tu-cuenta.workers.dev.',
+  'Corré: npx wrangler deploy. Al terminar muestra la dirección del relevo, algo como https://lp-cine-vault-2-remoto.tu-cuenta.workers.dev.',
   'Pegá esa dirección acá arriba y tocá "Probar y guardar".',
   'Pasales la misma dirección a tus amigos: cada uno la pega en la app de su PC. Cada uno usa su propio servidor; solo comparten el relevo (hasta 5 casas).',
 ];

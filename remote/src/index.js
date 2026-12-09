@@ -1,4 +1,4 @@
-// Relay of "Fuera de casa" of LP Cine Vault (Cloudflare Worker). The contract is diseno-cine-vault/contrato-fuera-de-casa.md.
+// Relay of "Fuera de casa" of LP Cine Vault 2.0 (Cloudflare Worker). The contract is diseno-cine-vault/contrato-fuera-de-casa.md.
 //
 //   GET  /health            -> { ok: true, v: 1 }
 //   GET  /h/<houseId>/pc    -> WebSocket of the PC of that house (the first message is { t: 'hello', proof })

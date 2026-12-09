@@ -1,6 +1,6 @@
-# Relevo de "Fuera de casa" de LP Cine Vault. Corre en la cuenta gratuita de Cloudflare de quien lo publica.
+# Relevo de "Fuera de casa" de LP Cine Vault 2.0. Corre en la cuenta gratuita de Cloudflare de quien lo publica.
 # Sin KV, sin D1 y sin secretos: solo dos Durable Objects con almacenamiento SQLite (el único que acepta el plan gratuito).
-name = "lp-cine-vault-remoto"
+name = "lp-cine-vault-2-remoto"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
 

@@ -12,7 +12,7 @@ const logic = new Function(`${read('logic.js')}\n${read('remote-logic.js')}; ret
 const HOUSE = 'EjemploCasaEjemploCasa';
 const DEVICE = 'dispositivo-ejemplo';
 const KEY = Buffer.from(Array.from({ length: 32 }, (_, index) => (index * 5 + 1) & 255));
-const creds = (extra = {}) => ({ u: 'https://lp-cine-vault-remoto.ejemplo.workers.dev', h: HOUSE, d: DEVICE, k: KEY.toString('base64url'), n: 0, ...extra });
+const creds = (extra = {}) => ({ u: 'https://lp-cine-vault-2-remoto.ejemplo.workers.dev', h: HOUSE, d: DEVICE, k: KEY.toString('base64url'), n: 0, ...extra });
 
 /** Lo que haría la PC: descifrar con la AAD del contrato. */
 function pcOpen(message, kind = 'q') {
@@ -33,8 +33,8 @@ function pcSeal(n, content, kind = 'r') {
 
 describe('la dirección del relevo', () => {
   it('acepta un workers.dev o un dominio propio, con o sin https:// y con barra final', () => {
-    assert.deepEqual(logic.parseRelayUrl('https://lp-cine-vault-remoto.ejemplo.workers.dev'), { url: 'https://lp-cine-vault-remoto.ejemplo.workers.dev' });
-    assert.deepEqual(logic.parseRelayUrl('  lp-cine-vault-remoto.ejemplo.workers.dev/ '), { url: 'https://lp-cine-vault-remoto.ejemplo.workers.dev' });
+    assert.deepEqual(logic.parseRelayUrl('https://lp-cine-vault-2-remoto.ejemplo.workers.dev'), { url: 'https://lp-cine-vault-2-remoto.ejemplo.workers.dev' });
+    assert.deepEqual(logic.parseRelayUrl('  lp-cine-vault-2-remoto.ejemplo.workers.dev/ '), { url: 'https://lp-cine-vault-2-remoto.ejemplo.workers.dev' });
     assert.deepEqual(logic.parseRelayUrl('https://Relevo.Ejemplo.COM'), { url: 'https://relevo.ejemplo.com' });
   });
 
@@ -188,19 +188,19 @@ describe('las tarjetas de Ajustes', () => {
     assert.match(text, /npx wrangler login/);
     assert.match(text, /npx wrangler deploy/);
     assert.match(text, /carpeta remote/);
-    assert.doesNotMatch(text, /https?:\/\/(?!lp-cine-vault-remoto\.tu-cuenta\.workers\.dev)/);
+    assert.doesNotMatch(text, /https?:\/\/(?!lp-cine-vault-2-remoto\.tu-cuenta\.workers\.dev)/);
   });
 });
 
 describe('el envío por el relevo (remote.js, con fetch y almacenamiento simulados)', () => {
   function setup({ stored = creds(), preview = false } = {}) {
-    const storage = new Map(stored ? [['lp-cine-vault:fuera', JSON.stringify(stored)]] : []);
+    const storage = new Map(stored ? [['lp-cine-vault-2:fuera', JSON.stringify(stored)]] : []);
     const localStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
     const calls = [];
     const state = { handler: null };
     const fetch = async (url, options) => {
       const body = JSON.parse(options.body);
-      calls.push({ url, body, storedN: JSON.parse(storage.get('lp-cine-vault:fuera')).n, headers: options.headers });
+      calls.push({ url, body, storedN: JSON.parse(storage.get('lp-cine-vault-2:fuera')).n, headers: options.headers });
       return state.handler(url, body);
     };
     const source = `${read('logic.js')}\n${read('remote-logic.js')}\n${read('remote.js')}; return { remoteFetch, activateRemote, deactivateRemote: () => saveRemoteCreds(null), problem: () => remoteProblem, creds: () => remoteCreds, ready: remoteCredsReady };`;
@@ -222,7 +222,7 @@ describe('el envío por el relevo (remote.js, con fetch y almacenamiento simulad
     await api.remoteFetch('/api/search?q=isla&type=tv');
     assert.deepEqual(calls.map((call) => [call.body.n, call.storedN]), [[11, 11], [12, 12]], 'al mandar, el número ya estaba guardado');
     assert.equal(calls[0].url, `${creds().u}/h/${HOUSE}/r`);
-    assert.equal(JSON.parse(storage.get('lp-cine-vault:fuera')).n, 12);
+    assert.equal(JSON.parse(storage.get('lp-cine-vault-2:fuera')).n, 12);
     assert.equal(api.problem(), null);
   });
 
@@ -248,7 +248,7 @@ describe('el envío por el relevo (remote.js, con fetch y almacenamiento simulad
       await assert.rejects(api.remoteFetch(path, options), /Eso no se puede hacer fuera de casa/, path);
     }
     assert.equal(calls.length, 0);
-    assert.equal(JSON.parse(storage.get('lp-cine-vault:fuera')).n, 0);
+    assert.equal(JSON.parse(storage.get('lp-cine-vault-2:fuera')).n, 0);
   });
 
   it('PC apagada, tiempo agotado, relevo caído y sin internet: cada uno con su mensaje, sin salir de la app', async () => {
@@ -320,8 +320,8 @@ describe('el envío por el relevo (remote.js, con fetch y almacenamiento simulad
     assert.equal(storage.size, 0);
     api.activateRemote({ u: creds().u, h: HOUSE, d: DEVICE, k: creds().k });
     assert.equal(api.ready(), true);
-    assert.deepEqual(JSON.parse(storage.get('lp-cine-vault:fuera')), creds());
-    storage.set('lp-cine-vault:fuera', JSON.stringify(creds({ n: 40 })));
+    assert.deepEqual(JSON.parse(storage.get('lp-cine-vault-2:fuera')), creds());
+    storage.set('lp-cine-vault-2:fuera', JSON.stringify(creds({ n: 40 })));
     api.activateRemote({ u: creds().u, h: HOUSE, d: DEVICE, k: creds().k });
     assert.equal(api.creds().n, 0, 'parte de lo que tiene en memoria, que es lo que se usa');
     api.deactivateRemote();
@@ -331,9 +331,9 @@ describe('el envío por el relevo (remote.js, con fetch y almacenamiento simulad
 
   it('las credenciales no se mezclan con el emparejamiento ni se escriben en otro lado', () => {
     const source = read('remote.js');
-    assert.match(source, /REMOTE_KEY = 'lp-cine-vault:fuera'/);
+    assert.match(source, /REMOTE_KEY = 'lp-cine-vault-2:fuera'/);
     assert.doesNotMatch(source, /console\.|notify\(/);
-    assert.doesNotMatch(read('conn.js'), /lp-cine-vault:fuera/);
+    assert.doesNotMatch(read('conn.js'), /lp-cine-vault-2:fuera/);
   });
 });
 

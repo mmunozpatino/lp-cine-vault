@@ -72,7 +72,7 @@ async function findFirst(hosts, test, concurrency) {
 }
 
 // Enlace que lleva el QR. La cámara del celular lo abre en la app; también lo lee "Escanear QR".
-const PAIR_LINK_PREFIX = 'lpcinevault://emparejar';
+const PAIR_LINK_PREFIX = 'lpcinevault2://emparejar';
 
 function pairLink(code, host) {
   const params = new URLSearchParams({ codigo: code });

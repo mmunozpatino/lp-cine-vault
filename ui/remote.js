@@ -3,10 +3,10 @@
 // Este archivo guarda las credenciales en el almacenamiento de la app (clave propia, aparte del emparejamiento y del estado
 // general), manda los pedidos de a uno y decide cuándo se está "fuera de casa". Depende de conn.js y de remote-logic.js.
 
-const REMOTE_KEY = 'lp-cine-vault:fuera';
+const REMOTE_KEY = 'lp-cine-vault-2:fuera';
 const REMOTE_TIMEOUT_MS = 30000;
 const REMOTE_HOME_FULL_EVERY = 8; // cada tantas consultas (unos 2 minutos) se recorre también la red de casa
-const REMOTE_REPO_URL = 'https://github.com/mmunozpatino/lp-cine-vault/tree/main/remote';
+const REMOTE_REPO_URL = 'https://github.com/mmunozpatino/lp-cine-vault-2.0/tree/main/remote';
 
 const remoteOptions = () => ({ allowLoopback: isPreview });
 

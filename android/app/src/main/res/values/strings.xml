@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">LP Cine Vault</string>
-    <string name="title_activity_main">LP Cine Vault</string>
-    <string name="package_name">ar.lp.cinevault</string>
-    <string name="custom_url_scheme">ar.lp.cinevault</string>
+    <string name="app_name">LP Cine Vault 2.0</string>
+    <string name="title_activity_main">LP Cine Vault 2.0</string>
+    <string name="package_name">ar.lp.cinevault2</string>
+    <string name="custom_url_scheme">ar.lp.cinevault2</string>
 </resources>

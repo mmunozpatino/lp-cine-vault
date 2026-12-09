@@ -90,10 +90,10 @@ export function readControlState(file) {
 /**
  * Adds up the processes by group. `processes` come from Windows: { ProcessId, ParentProcessId, ExecutablePath,
  * WorkingSetSize, Service }; `Service` is the Windows service it belongs to, whose child processes count too. The service is this very process (and its supervisor, if it is the same executable); the app is every
- * other process of "LP Cine Vault.exe"; each program is the sum of the processes whose executable path is exactly one of
+ * other process of "LP Cine Vault 2.0.exe"; each program is the sum of the processes whose executable path is exactly one of
  * its own.
  */
-export function groupMemory(processes, { exePaths, pid, ppid, execPath, appExeName = 'lp cine vault.exe' }) {
+export function groupMemory(processes, { exePaths, pid, ppid, execPath, appExeName = 'lp cine vault 2.0.exe' }) {
   const byPath = new Map();
   for (const [id, files] of Object.entries(exePaths)) for (const file of files) byPath.set(normalizePath(file), id);
   const totals = new Map();

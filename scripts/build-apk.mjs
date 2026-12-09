@@ -1,6 +1,6 @@
 // Genera el APK. Si está la clave de firma de esta PC (fuera del repo), la usa: así el APK local se puede
 // instalar encima del publicado en GitHub. Sin clave, sale uno de depuración, que no se puede.
-// Resultado: dist\LP Cine Vault.apk. Gradle solo corre desde una pestaña del panel Terminal.
+// Resultado: dist\LP Cine Vault 2.0.apk. Gradle solo corre desde una pestaña del panel Terminal.
 
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const keyDir = path.join(os.homedir(), '.lp-cine-vault-firma');
+const keyDir = path.join(os.homedir(), '.lp-cine-vault-2-firma');
 const keystore = path.join(keyDir, 'lp-release.jks');
 const signed = existsSync(keystore);
 const env = {
@@ -30,7 +30,7 @@ run(`"${path.join(root, 'android', 'gradlew.bat')}"`,[signed ? 'assembleRelease'
 
 const kind = signed ? 'release' : 'debug';
 const apk = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', kind, `app-${kind}.apk`);
-const output = path.join(root, 'dist', 'LP Cine Vault.apk');
+const output = path.join(root, 'dist', 'LP Cine Vault 2.0.apk');
 mkdirSync(path.dirname(output), { recursive: true });
 copyFileSync(apk, output);
 console.log(`APK ${signed ? 'firmado' : 'de depuración'}: ${output} (${Math.round(statSync(output).size / 1024 / 1024)} MB)`);

@@ -1,9 +1,9 @@
 {
-  "name": "lp-cine-vault",
-  "productName": "LP Cine Vault",
+  "name": "lp-cine-vault-2",
+  "productName": "LP Cine Vault 2.0",
   "version": "0.1.0",
-  "description": "LP Cine Vault: app unica de peliculas y series (servidor, panel y celular)",
-  "author": "LP Cine Vault",
+  "description": "LP Cine Vault 2.0: app unica de peliculas y series (servidor, panel y celular)",
+  "author": "LP Cine Vault 2.0",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -30,9 +30,9 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "ar.lp.cinevault",
-    "productName": "LP Cine Vault",
-    "copyright": "Copyright © LP Cine Vault",
+    "appId": "ar.lp.cinevault2",
+    "productName": "LP Cine Vault 2.0",
+    "copyright": "Copyright © LP Cine Vault 2.0",
     "directories": {
       "output": "dist"
     },
@@ -57,9 +57,9 @@
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh",
-      "shortcutName": "LP Cine Vault",
-      "uninstallDisplayName": "LP Cine Vault",
-      "artifactName": "LP-Cine-Vault-Setup.${ext}"
+      "shortcutName": "LP Cine Vault 2.0",
+      "uninstallDisplayName": "LP Cine Vault 2.0",
+      "artifactName": "LP-Cine-Vault-2-Setup.${ext}"
     }
   }
 }

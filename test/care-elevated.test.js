@@ -52,7 +52,7 @@ test('an invalid SID writes no permission at all, whatever it looks like', () =>
 test('in the whole script the care comes after the services, before the firewall, with literal values and the function defined once', () => {
   const script = installScript({ steps: [], services: ['radarr'], care: { sid: SID, services: ['radarr'] }, firewall: { app: 8797, jellyfin: false, tailscale: false } });
   assert.ok(script.indexOf("Say 'svc:radarr' 'started'") < script.indexOf('sc.exe failure'));
-  assert.ok(script.indexOf('sc.exe failure') < script.indexOf('Set-ServerFirewallRule \'LP Cine Vault - App\''));
+  assert.ok(script.indexOf('sc.exe failure') < script.indexOf('Set-ServerFirewallRule \'LP Cine Vault 2.0 - App\''));
   assert.equal(script.split('function Get-ServerSddlWithAce').length - 1, 1);
   assert.ok(!/%USERPROFILE%|%APPDATA%|\$env:(APPDATA|USERPROFILE|LOCALAPPDATA)/i.test(script));
   const without = installScript({ steps: [], firewall: { app: 8797, jellyfin: false, tailscale: false } });

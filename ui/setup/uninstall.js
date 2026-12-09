@@ -7,7 +7,7 @@ const lp = window.lpSetup;
 const state = {
   plan: null,
   planError: null,
-  choice: 'app', // 'app' (solo la app) o 'all' (la app y los programas que instaló LP Cine Vault)
+  choice: 'app', // 'app' (solo la app) o 'all' (la app y los programas que instaló LP Cine Vault 2.0)
   stage: 'choose',
   steps: {},
   rows: [],
@@ -34,7 +34,7 @@ function buildShell() {
   const appRadio = h('input', { type: 'radio', name: 'choice', value: 'app', checked: true });
   const allRadio = h('input', { type: 'radio', name: 'choice', value: 'all' });
   nodes.allSub = h('span', { class: 'sub' });
-  nodes.allLabel = h('label', { class: 'choice' }, allRadio, h('div', {}, h('span', { class: 'title', text: 'La app y los programas que instaló LP Cine Vault' }), nodes.allSub));
+  nodes.allLabel = h('label', { class: 'choice' }, allRadio, h('div', {}, h('span', { class: 'title', text: 'La app y los programas que instaló LP Cine Vault 2.0' }), nodes.allSub));
   nodes.wipe = h('input', { type: 'checkbox', id: 'wipe-settings' });
   nodes.wipeBox = h('label', { class: 'check' }, nodes.wipe, h('span', {}, 'Borrar también la configuración ', h('span', { class: 'muted', text: '(contraseñas, claves y ajustes guardados)' })));
   nodes.planNote = h('div', { class: 'card warn', hidden: true });
@@ -71,7 +71,7 @@ function buildShell() {
 
   nodes.page = h('main', { class: 'page', id: 'main' }, Object.values(screens));
   document.getElementById('app').replaceChildren(
-    h('div', { class: 'setup solo' }, h('div', { class: 'topbar' }, reelLogo(32), h('strong', { text: 'Desinstalar LP Cine Vault' })), nodes.page, h('footer', { class: 'foot' }, nodes.back, nodes.next)),
+    h('div', { class: 'setup solo' }, h('div', { class: 'topbar' }, reelLogo(32), h('strong', { text: 'Desinstalar LP Cine Vault 2.0' })), nodes.page, h('footer', { class: 'foot' }, nodes.back, nodes.next)),
   );
 }
 
@@ -111,9 +111,9 @@ function renderPlan() {
   const list = programs();
   const input = nodes.allLabel.querySelector('input');
   input.disabled = list.length === 0;
-  setText(nodes.allSub, list.length ? joinNames(list.map((program) => program.name)) : 'No hay programas que haya instalado LP Cine Vault.');
+  setText(nodes.allSub, list.length ? joinNames(list.map((program) => program.name)) : 'No hay programas que haya instalado LP Cine Vault 2.0.');
   setHidden(nodes.planNote, !state.planError);
-  if (state.planError) nodes.planNote.replaceChildren(h('strong', { text: 'No pudimos ver qué programas instaló LP Cine Vault' }), h('span', { class: 'soft small', text: 'Igual podés desinstalar solo la app. Los programas se pueden quitar después desde Aplicaciones de Windows.' }));
+  if (state.planError) nodes.planNote.replaceChildren(h('strong', { text: 'No pudimos ver qué programas instaló LP Cine Vault 2.0' }), h('span', { class: 'soft small', text: 'Igual podés desinstalar solo la app. Los programas se pueden quitar después desde Aplicaciones de Windows.' }));
   const kept = (Array.isArray(state.plan?.kept) ? state.plan.kept : []).map(String).filter(Boolean);
   nodes.kept.replaceChildren(...kept.map((text) => h('li', { text })));
   setHidden(nodes.kept, kept.length === 0);

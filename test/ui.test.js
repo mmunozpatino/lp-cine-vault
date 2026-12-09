@@ -180,8 +180,8 @@ describe('actualizaciones', () => {
   });
 
   it('arma la descarga a mano de cada equipo, sin la API', () => {
-    assert.equal(releaseDownloadUrl('v0.1.15', true), 'https://github.com/mmunozpatino/lp-cine-vault/releases/download/v0.1.15/LP-Cine-Vault.apk');
-    assert.equal(releaseDownloadUrl('v0.1.15', false), 'https://github.com/mmunozpatino/lp-cine-vault/releases/download/v0.1.15/LP-Cine-Vault-Setup.exe');
+    assert.equal(releaseDownloadUrl('v0.1.15', true), 'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/download/v0.1.15/LP-Cine-Vault-2.apk');
+    assert.equal(releaseDownloadUrl('v0.1.15', false), 'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/download/v0.1.15/LP-Cine-Vault-2-Setup.exe');
   });
 });
 
@@ -244,14 +244,14 @@ describe('novedades', () => {
 
 describe('enlaces de actualización', () => {
   it('solo abre descargas de las versiones de este repo', () => {
-    assert.equal(isReleaseUrl('https://github.com/mmunozpatino/lp-cine-vault/releases/download/v0.1.3/LP-Cine-Vault-Setup.exe'), true);
-    assert.equal(isReleaseUrl('https://github.com/mmunozpatino/lp-cine-vault/releases'), true);
+    assert.equal(isReleaseUrl('https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/download/v0.1.3/LP-Cine-Vault-2-Setup.exe'), true);
+    assert.equal(isReleaseUrl('https://github.com/mmunozpatino/lp-cine-vault-2.0/releases'), true);
     for (const url of [
-      'https://github.com/mmunozpatino/lp-cine-vault/releases-falsas',
-      'http://github.com/mmunozpatino/lp-cine-vault/releases/download/v1/x.exe',
-      'https://github.com/otra/lp-cine-vault/releases/download/v1/x.exe',
-      'https://github.com.evil.example/mmunozpatino/lp-cine-vault/releases/x',
-      'https://github.com/mmunozpatino/lp-cine-vault/blob/main/x',
+      'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases-falsas',
+      'http://github.com/mmunozpatino/lp-cine-vault-2.0/releases/download/v1/x.exe',
+      'https://github.com/otra/lp-cine-vault-2/releases/download/v1/x.exe',
+      'https://github.com.evil.example/mmunozpatino/lp-cine-vault-2.0/releases/x',
+      'https://github.com/mmunozpatino/lp-cine-vault-2.0/blob/main/x',
       'file:///C:/x.exe',
     ]) {
       assert.equal(isReleaseUrl(url), false, url);
@@ -262,11 +262,11 @@ describe('enlaces de actualización', () => {
 describe('QR de emparejamiento', () => {
   it('arma y lee el enlace, y descarta lo que no es nuestro', () => {
     const link = pairLink('ABCD-EFGH-JK23', '192.168.1.20');
-    assert.equal(link, 'lpcinevault://emparejar?codigo=ABCD-EFGH-JK23&pc=192.168.1.20');
+    assert.equal(link, 'lpcinevault2://emparejar?codigo=ABCD-EFGH-JK23&pc=192.168.1.20');
     assert.deepEqual(parsePairLink(link), { code: 'ABCD-EFGH-JK23', host: '192.168.1.20' });
     assert.deepEqual(parsePairLink(pairLink('ABCD-EFGH-JK23', null)), { code: 'ABCD-EFGH-JK23', host: '' });
     assert.deepEqual(parsePairLink(pairLink('ABCD-EFGH-JK23', '8.8.8.8')), { code: 'ABCD-EFGH-JK23', host: '' });
-    assert.equal(parsePairLink('lpcinevault://emparejar?codigo=CORTO'), null);
+    assert.equal(parsePairLink('lpcinevault2://emparejar?codigo=CORTO'), null);
     assert.equal(parsePairLink('https://example.com/?codigo=ABCD-EFGH-JK23'), null);
     assert.equal(parsePairLink(null), null);
   });

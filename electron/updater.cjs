@@ -16,9 +16,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const REPO = 'mmunozpatino/lp-cine-vault';
+const REPO = 'mmunozpatino/lp-cine-vault-2.0';
 const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`;
-const INSTALLER_NAME = 'LP-Cine-Vault-Setup.exe';
+const INSTALLER_NAME = 'LP-Cine-Vault-2-Setup.exe';
 const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;
 const MANIFEST_NAME = 'version.json';
 // version.json pesa menos de 1 KB más las novedades.
@@ -101,13 +101,13 @@ const LATEST_PAGE = `https://github.com/${REPO}/releases/latest`;
 
 /** "v0.1.15" de la redirección de /releases/latest ("…/releases/tag/v0.1.15"). Null si no es eso. */
 function tagFromLocation(location) {
-  const match = /^(?:https:\/\/github\.com)?\/mmunozpatino\/lp-cine-vault\/releases\/tag\/(v\d+(?:\.\d+){1,3})\/?$/.exec(String(location ?? ''));
+  const match = /^(?:https:\/\/github\.com)?\/mmunozpatino\/lp-cine-vault-2\.0\/releases\/tag\/(v\d+(?:\.\d+){1,3})\/?$/.exec(String(location ?? ''));
   return match ? match[1] : null;
 }
 
 /** La redirección de /releases/latest cuando el repo todavía no publicó ninguna versión: va a la lista de versiones. */
 function isNoReleaseLocation(location) {
-  return /^(?:https:\/\/github\.com)?\/mmunozpatino\/lp-cine-vault\/releases\/?$/.test(String(location ?? ''));
+  return /^(?:https:\/\/github\.com)?\/mmunozpatino\/lp-cine-vault-2\.0\/releases\/?$/.test(String(location ?? ''));
 }
 
 /**
@@ -265,9 +265,9 @@ async function installLatest({ currentVersion, tempDir, fetchImpl, latestTag = (
   const manifest = await fetchManifest(tag, fetchImpl);
   const installer = manifest ? manifest.installer : pickInstaller(await releaseFromApi(fetchImpl, apiLimit));
   if (!isNewerVersion(installer.version, currentVersion)) throw new Error('Ya tenés la última versión.');
-  const dir = path.join(tempDir, 'lp-cine-vault-actualizacion');
+  const dir = path.join(tempDir, 'lp-cine-vault-2-actualizacion');
   fs.rmSync(dir, { recursive: true, force: true });
-  const file = path.join(dir, `LP-Cine-Vault-Setup-${installer.version}.exe`);
+  const file = path.join(dir, `LP-Cine-Vault-2-Setup-${installer.version}.exe`);
   await downloadInstaller(installer, file, { fetchImpl, onProgress });
   await launch(file, installerArgs);
   return { version: installer.version };

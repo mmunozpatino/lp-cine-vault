@@ -75,11 +75,11 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
-          mv app/build/outputs/apk/release/app-release.apk ../LP-Cine-Vault.apk
+          mv app/build/outputs/apk/release/app-release.apk ../LP-Cine-Vault-2.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: LP-Cine-Vault.apk
+          path: LP-Cine-Vault-2.apk
 
   windows:
     needs: test
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: dist/LP-Cine-Vault-Setup.exe
+          path: dist/LP-Cine-Vault-2-Setup.exe
 
   publicar:
     needs: [android, windows]
@@ -118,13 +118,13 @@ jobs:
           merge-multiple: true
       # Novedades, tamaño y huella de cada instalador: las apps los leen de acá y no de la API de GitHub, que tiene límite.
       - name: version.json
-        run: node scripts/version-json.mjs "$LP_VERSION" "$RUNNER_TEMP/novedades.md" version.json LP-Cine-Vault.apk LP-Cine-Vault-Setup.exe
+        run: node scripts/version-json.mjs "$LP_VERSION" "$RUNNER_TEMP/novedades.md" version.json LP-Cine-Vault-2.apk LP-Cine-Vault-2-Setup.exe
       - name: Publicar versión
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "v$LP_VERSION"
-          LP-Cine-Vault.apk LP-Cine-Vault-Setup.exe version.json
+          LP-Cine-Vault-2.apk LP-Cine-Vault-2-Setup.exe version.json
           --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
-          --title "LP Cine Vault $LP_VERSION"
+          --title "LP Cine Vault 2.0 $LP_VERSION"
           --notes-file "$RUNNER_TEMP/novedades.md"

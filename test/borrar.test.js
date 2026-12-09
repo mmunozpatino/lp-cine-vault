@@ -310,9 +310,9 @@ describe('ruta de borrado', () => {
     auth.setPassword({ user: 'admin', password: 'contraseña-buena' });
     const asked = [];
     const requests = { plan: async (id) => (asked.push(id), [200, { token: 't', plan: {} }]), remove: async () => [200, { ok: true }] };
-    const server = createApp(async () => ({}), { allowedOrigins: ['app://lp-cine-vault'], auth, requests });
+    const server = createApp(async () => ({}), { allowedOrigins: ['app://lp-cine-vault-2'], auth, requests });
     const { port } = await listen(server, '127.0.0.1', 0);
-    const post = (pathname, body, origin = 'app://lp-cine-vault') =>
+    const post = (pathname, body, origin = 'app://lp-cine-vault-2') =>
       fetch(`http://127.0.0.1:${port}${pathname}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}) },
@@ -438,12 +438,12 @@ describe('importar a mano una descarga trabada', () => {
     const { createApp, listen } = await import('../backend/server.js');
     const asked = [];
     const imports = { plan: async (...args) => (asked.push(args), [200, {}]), run: async () => [200, {}] };
-    const server = createApp(async () => ({}), { allowedOrigins: ['app://lp-cine-vault'], imports });
+    const server = createApp(async () => ({}), { allowedOrigins: ['app://lp-cine-vault-2'], imports });
     const { port } = await listen(server, '127.0.0.1', 0);
     try {
       const sinOrigen = await fetch(`http://127.0.0.1:${port}/api/imports/radarr/ABC/plan`, { method: 'POST' });
       assert.equal(sinOrigen.status, 403);
-      const local = await fetch(`http://127.0.0.1:${port}/api/imports/radarr/ABC/plan`, { method: 'POST', headers: { Origin: 'app://lp-cine-vault' } });
+      const local = await fetch(`http://127.0.0.1:${port}/api/imports/radarr/ABC/plan`, { method: 'POST', headers: { Origin: 'app://lp-cine-vault-2' } });
       assert.equal(local.status, 200);
       assert.deepEqual(asked, [['radarr', 'ABC']]);
     } finally {

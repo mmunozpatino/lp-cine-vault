@@ -5,10 +5,10 @@ def lpEnv = System.getenv()
 def lpKeystore = lpEnv['LP_KEYSTORE_FILE']
 
 android {
-    namespace = "ar.lp.cinevault"
+    namespace = "ar.lp.cinevault2"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "ar.lp.cinevault"
+        applicationId "ar.lp.cinevault2"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode((lpEnv['LP_VERSION_CODE'] ?: '1') as Integer)

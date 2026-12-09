@@ -2,7 +2,7 @@
 // Electron (required from electron/seerr-url.cjs), so both read the same file the same way. CommonJS so both can load it.
 //
 // The config moved from ~/.pelis-bot to ~/.cine-vault (hidden folder on Windows). Read the new one first and fall back to
-// the old one. LP Cine Vault only reads this file: it never creates, copies or changes it.
+// the old one. LP Cine Vault 2.0 only reads this file: it never creates, copies or changes it.
 //
 // Optional section `ports`: { jellyfin, radarr, sonarr, prowlarr, qbittorrent, bazarr, seerr }, each an integer between
 // 1024 and 65535. Anything missing or invalid uses the usual port. Every program is reached on 127.0.0.1.

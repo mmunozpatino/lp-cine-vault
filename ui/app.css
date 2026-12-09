@@ -1,4 +1,4 @@
-/* LP Cine Vault: estilos de toda la app. Oscuro, violeta y dorado. Sin estilos dentro de las páginas (CSP): lo dinámico usa
+/* LP Cine Vault 2.0: estilos de toda la app. Oscuro, violeta y dorado. Sin estilos dentro de las páginas (CSP): lo dinámico usa
    variables de CSS (--pct, etc.) que pone el código con style.setProperty. */
 
 :root {

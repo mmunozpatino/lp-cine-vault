@@ -10,7 +10,7 @@ test('the installed app registers to start with Windows in the background', () =
 });
 
 test('only a start from Windows (with the argument) hides the window', () => {
-  const exe = 'C:\Programs\LP Cine Vault\LP Cine Vault.exe';
+  const exe = 'C:\Programs\LP Cine Vault 2.0\LP Cine Vault 2.0.exe';
   assert.equal(isHiddenStart([exe, HIDDEN_ARG]), true);
   assert.equal(isHiddenStart([exe], { wasOpenedAtLogin: true }), true);
   assert.equal(isHiddenStart([exe]), false);

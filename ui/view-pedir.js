@@ -2,7 +2,7 @@
 // se muestra lo que devuelve (nunca se arma HTML con sus textos) y se manda qué título, qué perfil y, en series, qué temporadas.
 // El título que se pide lo vuelve a buscar el servicio por su cuenta: lo que se ve acá no viaja de vuelta.
 
-const PEDIR_PROFILE_KEY = 'lp-cine-vault:pedir-perfil';
+const PEDIR_PROFILE_KEY = 'lp-cine-vault-2:pedir-perfil';
 const PEDIR_PROFILES_MS = 60000;
 const PEDIR_PROFILES_RETRY_MS = 15000;
 

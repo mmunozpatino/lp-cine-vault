@@ -297,7 +297,7 @@ async function runHomeFix(given = null, givenKey = null) {
           notify(error.message || 'No se pudo levantar el servicio', 'bad');
         }
       } else {
-        notify('Probé de nuevo. Si sigue igual, abrí la app de LP Cine Vault instalada en la PC.', 'info');
+        notify('Probé de nuevo. Si sigue igual, abrí la app de LP Cine Vault 2.0 instalada en la PC.', 'info');
       }
     } else if (fix.kind === 'care') {
       await runCareFix(fix.target);

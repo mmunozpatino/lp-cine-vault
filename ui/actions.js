@@ -54,7 +54,7 @@ function openDeleteDialog(id, title, verb = 'Cancelar') {
     if (event.key === 'Enter') next.click();
   });
   dialog.setBody(
-    h('p', { text: 'Se saca de todos los pasos a los que llegó y no se puede deshacer. Para seguir, escribí la contraseña de administrador de LP Cine Vault.' }),
+    h('p', { text: 'Se saca de todos los pasos a los que llegó y no se puede deshacer. Para seguir, escribí la contraseña de administrador de LP Cine Vault 2.0.' }),
     password.node,
     error,
   );
@@ -170,7 +170,7 @@ function openFolderFixDialog(part) {
       return;
     }
     if (isMobile) {
-      nodes.push(h('p', { class: 'muted', text: `Abrí LP Cine Vault en la PC y tocá "Solucionar" en Inicio.` }));
+      nodes.push(h('p', { class: 'muted', text: `Abrí LP Cine Vault 2.0 en la PC y tocá "Solucionar" en Inicio.` }));
       dialog.setBody(...nodes);
       dialog.setActions(button('Listo', close, 'primary'));
       return;
@@ -220,7 +220,7 @@ function openKeyDialog(part) {
     if (event.key === 'Enter') show.click();
   });
   dialog.setBody(
-    h('p', { text: `Si ${info?.name ?? part.name} te pide una clave de API, es esta. Para mostrarla, escribí la contraseña de administrador de LP Cine Vault.` }),
+    h('p', { text: `Si ${info?.name ?? part.name} te pide una clave de API, es esta. Para mostrarla, escribí la contraseña de administrador de LP Cine Vault 2.0.` }),
     password.node,
     error,
   );

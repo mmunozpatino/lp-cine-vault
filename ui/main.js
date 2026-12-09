@@ -37,7 +37,7 @@ function buildShell() {
   const botText = h('span');
   const botLine = h('div', { class: 'side-bot', role: 'status' }, botDot, botText);
   const versionLine = h('div', { class: 'side-version' });
-  const side = h('aside', { class: 'sidebar' }, h('div', { class: 'side-brand' }, reelLogo(34), h('strong', { text: 'LP Cine Vault' })), nav, h('div', { class: 'side-foot' }, botLine, versionLine));
+  const side = h('aside', { class: 'sidebar' }, h('div', { class: 'side-brand' }, reelLogo(34), h('strong', { text: 'LP Cine Vault 2.0' })), nav, h('div', { class: 'side-foot' }, botLine, versionLine));
   const remoteText = h('span', { class: 'remote-bar-text' });
   const remoteHome = button('Estoy en casa', async () => {
     remoteHome.disabled = true;
@@ -115,7 +115,7 @@ function applyRoute(moveFocus) {
     if (id === current) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  document.title = `${VIEW_TITLES[view]} · LP Cine Vault`;
+  document.title = `${VIEW_TITLES[view]} · LP Cine Vault 2.0`;
   renderAll();
   if (view === 'ajustes' && app.status) loadSettingsData().then(() => app.view === 'ajustes' && renderAll());
   if (view === 'fuentes' && app.status) enterSources();

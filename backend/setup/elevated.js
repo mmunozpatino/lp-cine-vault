@@ -10,8 +10,8 @@ import path from 'node:path';
 import { CONFIG_FILES, INSTALL_DIRS, STARTUP_SHORTCUTS, programById } from './programs.js';
 import { ps, psList } from './util.js';
 
-export const APP_RULE = 'LP Cine Vault - App';
-export const JELLYFIN_RULE = 'LP Cine Vault - Jellyfin';
+export const APP_RULE = 'LP Cine Vault 2.0 - App';
+export const JELLYFIN_RULE = 'LP Cine Vault 2.0 - Jellyfin';
 /** The remote addresses the app and Jellyfin accept: the local network, plus Tailscale's range if it is used. */
 export const remoteAddresses = (tailscale) => (tailscale ? ['LocalSubnet', '100.64.0.0/10'] : ['LocalSubnet']);
 

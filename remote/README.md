@@ -18,7 +18,7 @@ npx wrangler deploy
 ```
 
 - `login` abre el navegador para que entres a tu cuenta. No hay claves ni secretos que cargar.
-- `deploy` publica el Worker `lp-cine-vault-remoto` y te muestra su dirección, algo como `https://lp-cine-vault-remoto.<tu-usuario>.workers.dev`.
+- `deploy` publica el Worker `lp-cine-vault-2-remoto` y te muestra su dirección, algo como `https://lp-cine-vault-2-remoto.<tu-usuario>.workers.dev`.
 - Probalo: abrí `<dirección>/health` en el navegador y tiene que decir `{"ok":true,"v":1}`.
 
 Después pasales la dirección a tus amigos. En la app de cada PC: **Ajustes → Fuera de casa**, pegar la dirección y prender.

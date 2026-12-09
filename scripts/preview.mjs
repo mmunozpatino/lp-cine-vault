@@ -460,7 +460,7 @@ function reset(name) {
     remote: {
       enabled: scenario.startsWith('remote'),
       configured: scenario.startsWith('remote'),
-      relayUrl: scenario.startsWith('remote') ? 'https://lp-cine-vault-remoto.ejemplo.workers.dev' : '',
+      relayUrl: scenario.startsWith('remote') ? 'https://lp-cine-vault-2-remoto.ejemplo.workers.dev' : '',
       connected: scenario === 'remote',
       lastError: scenario.startsWith('remote') && scenario !== 'remote' ? 'No se pudo conectar (simulado).' : null,
       devices: scenario.startsWith('remote') ? [{ id: REMOTE_DEVICE, name: 'Celular de ejemplo', createdAt: daysAgo(2), lastSeenAt: minutesAgo(25) }] : [],
@@ -563,7 +563,7 @@ const botBody = () => ({ configured: true, enabled: state.botEnabled, state: bot
 // --- Servidor ---
 
 // Solo para probar la interfaz empaquetada (app://) contra la vista previa: lo mismo que permite el servicio real.
-const ALLOWED_ORIGINS = new Set(['app://lp-cine-vault', 'http://localhost']);
+const ALLOWED_ORIGINS = new Set(['app://lp-cine-vault-2', 'http://localhost']);
 const corsHeaders = (req) => {
   const origin = req?.headers?.origin;
   return ALLOWED_ORIGINS.has(origin) ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'content-type, authorization, x-device-id', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', Vary: 'Origin' } : {};

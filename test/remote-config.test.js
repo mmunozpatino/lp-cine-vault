@@ -10,7 +10,7 @@ import { startedRemote, tempDir } from './remote-fakes.js';
 describe('dirección del relevo', () => {
   it('acepta https con workers.dev o un dominio propio, y la deja normalizada', () => {
     assert.deepEqual(validateRelayUrl('https://ejemplo.workers.dev'), { ok: true, url: 'https://ejemplo.workers.dev' });
-    assert.deepEqual(validateRelayUrl('  https://lp-cine-vault-remoto.ejemplo.workers.dev/ '), { ok: true, url: 'https://lp-cine-vault-remoto.ejemplo.workers.dev' });
+    assert.deepEqual(validateRelayUrl('  https://lp-cine-vault-2-remoto.ejemplo.workers.dev/ '), { ok: true, url: 'https://lp-cine-vault-2-remoto.ejemplo.workers.dev' });
     assert.deepEqual(validateRelayUrl('HTTPS://Relevo.Ejemplo.INVALID'), { ok: true, url: 'https://relevo.ejemplo.invalid' });
   });
 

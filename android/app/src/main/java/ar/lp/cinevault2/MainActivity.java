@@ -1,4 +1,4 @@
-package ar.lp.cinevault;
+package ar.lp.cinevault2;
 
 import android.os.Bundle;
 

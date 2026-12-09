@@ -1,4 +1,4 @@
-// What the mailbox knows about the program that takes the requests (the service of LP Cine Vault), for /status:
+// What the mailbox knows about the program that takes the requests (the service of LP Cine Vault 2.0), for /status:
 // - On every GET /api/pending the program sends x-agent-version, the version of the app. Only that exact format is kept,
 //   in meta "agent_info", and /status shows it.
 
@@ -35,8 +35,8 @@ export function createAgentInfo({ getMeta, setMeta }) {
   async function versionLine(env) {
     const { version } = await info(env);
     if (!version) return null;
-    if (version === 'dev') return '🤖 LP Cine Vault: versión de desarrollo';
-    return `🤖 LP Cine Vault: versión ${version}`;
+    if (version === 'dev') return '🤖 LP Cine Vault 2.0: versión de desarrollo';
+    return `🤖 LP Cine Vault 2.0: versión ${version}`;
   }
 
   return { record, versionLine };

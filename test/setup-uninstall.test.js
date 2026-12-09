@@ -26,7 +26,7 @@ test('the request needs the confirmation, a boolean for the settings and known p
 test('nothing that touches movies, series or downloads is ever deleted, in either direction, ignoring case', () => {
   const all = PROGRAMS.map((p) => p.id);
   // The real targets never touch D:\Media\...
-  assert.deepEqual(uninstallBlockers(pathsToDelete(all, { wipeSettings: true, dataDir: 'C:\\Users\\invitada\\.lp-cine-vault' }, T), FOLDERS), []);
+  assert.deepEqual(uninstallBlockers(pathsToDelete(all, { wipeSettings: true, dataDir: 'C:\\Users\\invitada\\.lp-cine-vault-2' }, T), FOLDERS), []);
   // A folder that holds the library.
   assert.ok(uninstallBlockers(['D:\\Media'], FOLDERS).length >= 1);
   assert.ok(uninstallBlockers(['d:\\MEDIA\\peliculas'], FOLDERS).length >= 1);
@@ -39,7 +39,7 @@ test('nothing that touches movies, series or downloads is ever deleted, in eithe
   assert.ok(uninstallBlockers(['C:'], null).length >= 1);
   // A library in the program's own folder or in the data folder.
   assert.ok(uninstallBlockers(['C:\\ProgramData\\Radarr\\bin'], { movies: 'C:\\ProgramData\\Radarr\\bin\\Pelis' }).length >= 1);
-  assert.ok(uninstallBlockers(['C:\\Users\\invitada\\.lp-cine-vault'], { downloads: 'C:\\Users\\invitada\\.lp-cine-vault\\Bajadas' }).length >= 1);
+  assert.ok(uninstallBlockers(['C:\\Users\\invitada\\.lp-cine-vault-2'], { downloads: 'C:\\Users\\invitada\\.lp-cine-vault-2\\Bajadas' }).length >= 1);
   assert.deepEqual(uninstallBlockers(['C:\\ProgramData\\Radarr'], { movies: 'C:\\ProgramData\\RadarrOtro' }), []);
 });
 

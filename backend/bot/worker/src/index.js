@@ -18,11 +18,11 @@ const RESULTS = 5;
 const AGENT_ONLINE_MS = 3 * 60 * 1000;
 const FINAL_STATUSES = new Set(['added', 'exists', 'failed']);
 
-// This code runs inside LP Cine Vault's service (env.BOT_MODE = 'simple'), which reads Telegram itself
+// This code runs inside LP Cine Vault 2.0's service (env.BOT_MODE = 'simple'), which reads Telegram itself
 // (agent/simple.js), with no mailbox on the internet. What is said about a PC that is off reflects that.
 const isSimple = (env) => env.BOT_MODE === 'simple';
 const SIMPLE_NOTE =
-  '📡 El bot corre dentro de LP Cine Vault, en la PC. Con la PC apagada no contesta, pero al prenderla atiende lo que le mandaste en las últimas 24 horas.';
+  '📡 El bot corre dentro de LP Cine Vault 2.0, en la PC. Con la PC apagada no contesta, pero al prenderla atiende lo que le mandaste en las últimas 24 horas.';
 
 const helpText = (env) =>
   HELP.replace(
@@ -292,7 +292,7 @@ async function handleUpdate(env, update) {
   const from = update.message?.from ?? update.callback_query?.from;
   if (!from) return;
 
-  // Someone who is not allowed (an empty list allows nobody) gets no answer. LP Cine Vault hears who it was through
+  // Someone who is not allowed (an empty list allows nobody) gets no answer. LP Cine Vault 2.0 hears who it was through
   // env.onStranger, to offer the owner to allow them (it keeps it in memory only).
   if (!allowed.includes(String(from.id))) {
     if (update.message && update.message.chat?.type === 'private' && !from.is_bot) env.onStranger?.(from);

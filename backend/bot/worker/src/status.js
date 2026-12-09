@@ -28,7 +28,7 @@ const WARNINGS = [
   ['sonarr', 'Sonarr'],
   ['prowlarr', 'Prowlarr'],
 ];
-// Drive letters chosen on the PC, in LP Cine Vault (Settings, Telegram).
+// Drive letters chosen on the PC, in LP Cine Vault 2.0 (Settings, Telegram).
 const DRIVE_LETTER = /^[A-Z]$/;
 const MAX_DRIVES = 8;
 
@@ -120,7 +120,7 @@ function detailLines(snapshot) {
   ].filter(Boolean);
 }
 
-const NOTHING_WATCHED = 'ℹ️ La PC no vigila ningún servicio. Se elige en Ajustes → Telegram en LP Cine Vault.';
+const NOTHING_WATCHED = 'ℹ️ La PC no vigila ningún servicio. Se elige en Ajustes → Telegram en LP Cine Vault 2.0.';
 
 export function renderStatus(row, now, off = new Set()) {
   if (!row) {

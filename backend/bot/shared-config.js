@@ -1,5 +1,5 @@
 // What the bot may read from the other bot's configuration, %USERPROFILE%\.cine-vault\config.json. That file belongs to
-// the bot program installed on the PC, with its own Telegram token, people and mode: LP Cine Vault must never
+// the bot program installed on the PC, with its own Telegram token, people and mode: LP Cine Vault 2.0 must never
 // use any of those (two programs on the same bot would fight over it) and never writes there. Only these four things
 // are taken, and everything else is dropped right here, so no other part of the code can reach it:
 //   ports (where Radarr, Sonarr, qBittorrent and the rest listen), library (folders and profiles),

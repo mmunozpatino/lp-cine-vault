@@ -218,7 +218,7 @@ describe('Solucionar "no ve la carpeta de descargas"', () => {
 describe('ruta de Solucionar', () => {
   const servers = [];
   after(() => servers.forEach((server) => server.close()));
-  const ORIGIN = 'app://lp-cine-vault';
+  const ORIGIN = 'app://lp-cine-vault-2';
 
   async function start() {
     const calls = [];

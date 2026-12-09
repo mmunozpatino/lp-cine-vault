@@ -1,4 +1,4 @@
-// The Telegram side of the bot, inside LP Cine Vault's service (no mailbox on the internet, no Cloudflare):
+// The Telegram side of the bot, inside LP Cine Vault 2.0's service (no mailbox on the internet, no Cloudflare):
 // - The same mailbox code as before (worker/src/index.js), with a local database (localdb.js). Commands, buttons, TMDB
 //   searches, /status, series, Latin audio: all of it is that one code, never a copy.
 // - A Telegram reader (long polling with getUpdates) that hands each update to that code as if it were the webhook.
@@ -14,7 +14,7 @@ export const POLL_SECONDS = 50;
 export const CONFLICT_NOTICE_AFTER_MS = 2 * 60 * 1000;
 export const CONFLICT_NOTICE_EVERY_MS = 6 * 60 * 60 * 1000;
 export const CONFLICT_TEXT =
-  '⚠️ Otra PC tiene este bot prendido, y Telegram no deja que lo atiendan dos a la vez. Dejalo prendido en una sola: en la otra, apagá el bot (en LP Cine Vault: Ajustes → Telegram) o apagá esa PC.';
+  '⚠️ Otra PC tiene este bot prendido, y Telegram no deja que lo atiendan dos a la vez. Dejalo prendido en una sola: en la otra, apagá el bot (en LP Cine Vault 2.0: Ajustes → Telegram) o apagá esa PC.';
 // How long to wait after each 409 in a row, growing so a second reader is never pressed: 10 s, 20 s, 40 s, 80 s, 2 min.
 const CONFLICT_WAITS_MS = [10_000, 20_000, 40_000, 80_000, 120_000];
 

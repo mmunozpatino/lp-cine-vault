@@ -240,9 +240,9 @@ describe('Ajustes: control de versión y desinstalar', () => {
     }
   });
 
-  it('"Desinstalar LP Cine Vault" solo aparece en la app de Windows y la acción la hace la parte nativa', () => {
+  it('"Desinstalar LP Cine Vault 2.0" solo aparece en la app de Windows y la acción la hace la parte nativa', () => {
     assert.match(settings, /typeof window\.lpDesktop\?\.uninstall === 'function'/);
-    assert.ok(settings.includes("'Desinstalar LP Cine Vault'"));
+    assert.ok(settings.includes("'Desinstalar LP Cine Vault 2.0'"));
     assert.match(settings, /window\.lpDesktop\.uninstall\(\)/);
     // La interfaz no manda ruta ni argumentos.
     assert.doesNotMatch(settings, /uninstall\([^)]/);

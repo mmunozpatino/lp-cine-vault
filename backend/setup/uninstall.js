@@ -174,7 +174,7 @@ export async function uninstallPlan(d) {
   if (f?.movies && f?.series) kept.push(`Tus películas (${f.movies}) y tus series (${f.series}) no se tocan.`);
   if (f?.downloads) kept.push(`Tus descargas (${f.downloads}) no se tocan.`);
   const others = PROGRAMS.filter((p) => !ours.includes(p.id) && versions[p.id] != null).map((p) => p.name);
-  if (others.length) kept.push(`Estos programas ya estaban en tu PC y no los instaló LP Cine Vault, así que no se desinstalan: ${others.join(', ')}.`);
+  if (others.length) kept.push(`Estos programas ya estaban en tu PC y no los instaló LP Cine Vault 2.0, así que no se desinstalan: ${others.join(', ')}.`);
   return { programs, downloads: f?.downloads ?? null, kept };
 }
 
@@ -187,7 +187,7 @@ export async function runUninstall(input, d) {
   const allowed = [];
   for (const id of request.programs) {
     if (ours.includes(id)) allowed.push(id);
-    else failed.push({ id, text: `${programById(id).name} no lo instaló LP Cine Vault: no se desinstala.` });
+    else failed.push({ id, text: `${programById(id).name} no lo instaló LP Cine Vault 2.0: no se desinstala.` });
   }
   const t = targets({ appData: d.appData, localAppData: d.localAppData });
   const folders = setup?.folders ?? null;

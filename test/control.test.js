@@ -48,7 +48,7 @@ function fakeBot({ enabled = true } = {}) {
 
 describe('memoria', () => {
   const paths = { radarr: ['C:\\ProgramData\\Radarr\\bin\\Radarr.exe'], seerr: ['C:\\Seerr\\node\\node.exe'], qbittorrent: ['C:\\Program Files\\qBittorrent\\qbittorrent.exe'] };
-  const APP = 'C:\\Users\\alguien\\AppData\\Local\\Programs\\LP Cine Vault\\LP Cine Vault.exe';
+  const APP = 'C:\\Users\\alguien\\AppData\\Local\\Programs\\LP Cine Vault 2.0\\LP Cine Vault 2.0.exe';
 
   it('suma por ruta exacta de ejecutable y separa el servicio de la app', () => {
     const list = [
@@ -297,7 +297,7 @@ describe('claves de los programas', () => {
 });
 
 describe('rutas HTTP', () => {
-  const ORIGIN = 'app://lp-cine-vault';
+  const ORIGIN = 'app://lp-cine-vault-2';
 
   async function start({ features = () => ALL_ON } = {}) {
     const auth = createAuth({ file: path.join(tmp, `auth-${counter++}.json`) });

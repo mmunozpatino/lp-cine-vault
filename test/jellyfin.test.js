@@ -26,7 +26,7 @@ function fakeJellyfin({ goodKey = KEY, authorize = true } = {}) {
     if (pathname === '/Devices' && method === 'GET') {
       return json({ Items: [
         { Id: TELE, Name: 'Tele del living', AppName: 'Jellyfin Android TV', AppVersion: '0.18', LastUserName: 'Ana', DateLastActivity: '2026-11-12T20:00:00Z' },
-        { Id: OWN, Name: 'PC', AppName: 'LP Cine Vault', DateLastActivity: '2026-11-13T10:00:00Z' },
+        { Id: OWN, Name: 'PC', AppName: 'LP Cine Vault 2.0', DateLastActivity: '2026-11-13T10:00:00Z' },
       ] });
     }
     if (pathname === '/Devices' && method === 'DELETE') return new Response(null, { status: 204 });
@@ -65,7 +65,7 @@ describe('Jellyfin', () => {
     assert.equal(body.quickConnect, true);
     assert.deepEqual(body.users, [{ id: ANA, name: 'Ana' }]);
     assert.deepEqual(body.devices.map((d) => [d.name, d.app, d.user, d.own]), [
-      ['PC', 'LP Cine Vault', null, true],
+      ['PC', 'LP Cine Vault 2.0', null, true],
       ['Tele del living', 'Jellyfin Android TV 0.18', 'Ana', false],
     ]);
     assert.deepEqual(body.playing, [{ user: 'Ana', device: 'Tele del living', app: 'Android TV', title: 'The Office · Pilot', progress: 0.25, paused: false }]);
@@ -129,9 +129,9 @@ describe('Jellyfin', () => {
       authorize: async (body) => (asked.push(['authorize', body.code]), [200, { ok: true }]),
       removeDevice: async (id) => (asked.push(['remove', id]), [200, { ok: true }]),
     };
-    const server = createApp(async () => ({}), { allowedOrigins: ['app://lp-cine-vault'], auth, jellyfin });
+    const server = createApp(async () => ({}), { allowedOrigins: ['app://lp-cine-vault-2'], auth, jellyfin });
     const { port } = await listen(server, '127.0.0.1', 0);
-    const post = (pathname, body, origin = 'app://lp-cine-vault') =>
+    const post = (pathname, body, origin = 'app://lp-cine-vault-2') =>
       fetch(`http://127.0.0.1:${port}${pathname}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}) },

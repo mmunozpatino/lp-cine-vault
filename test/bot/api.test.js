@@ -10,7 +10,7 @@ import { DEFAULT_CONFIG, createApp, createMailboxReader, createRequestRemover, l
 import { createBot } from '../../backend/bot/control.js';
 import { PERSON, STRANGER, TMDB_KEY, TOKEN, blockRealNetwork, createWorld, runtimeDeps, tempDir } from './fakes.js';
 
-const ORIGIN = 'app://lp-cine-vault';
+const ORIGIN = 'app://lp-cine-vault-2';
 let restoreFetch;
 let folder;
 let world;

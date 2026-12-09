@@ -27,7 +27,7 @@ function closeGate() {
   $('gate').replaceChildren();
 }
 
-const brandHeader = () => h('div', { class: 'gate-brand' }, reelLogo(48), h('strong', { text: 'LP Cine Vault' }));
+const brandHeader = () => h('div', { class: 'gate-brand' }, reelLogo(48), h('strong', { text: 'LP Cine Vault 2.0' }));
 
 /** `prefill` viene del QR: código y, si lo trae, la dirección de la PC. */
 function showPairing(prefill = null) {
@@ -223,7 +223,7 @@ function showAdminSetup() {
   showGate(
     brandHeader(),
     h('h1', { text: 'Creá el administrador' }),
-    h('p', { class: 'muted', text: 'Antes de usar LP Cine Vault, elegí un usuario y una contraseña de administrador. Con ellos entran los celulares y tablets, y se piden para borrar pedidos, ver claves y desconectar dispositivos.' }),
+    h('p', { class: 'muted', text: 'Antes de usar LP Cine Vault 2.0, elegí un usuario y una contraseña de administrador. Con ellos entran los celulares y tablets, y se piden para borrar pedidos, ver claves y desconectar dispositivos.' }),
     ...form.nodes,
     h('div', { class: 'row' }, form.submit),
   );
@@ -307,7 +307,7 @@ function renderFeaturesWizard(detection) {
     : h('p', { class: 'detect-result warn', text: 'No pude buscar los programas: quedó todo marcado. Desmarcá lo que no uses o probá "Buscar de nuevo".' });
   showGate(
     brandHeader(),
-    h('h1', { text: 'Qué querés usar en LP Cine Vault' }),
+    h('h1', { text: 'Qué querés usar en LP Cine Vault 2.0' }),
     h('p', { class: 'muted', text: 'Marcá los programas de esta PC que querés que la app vigile y las funciones que querés ver. Lo que no marques no aparece, ni en la PC ni en los celulares, y la app no lo consulta. Lo podés cambiar cuando quieras en Ajustes avanzados → Programas y funciones.' }),
     result,
     picker.node,

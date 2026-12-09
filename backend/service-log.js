@@ -1,4 +1,4 @@
-// Log of the background service: %USERPROFILE%\.lp-cine-vault\service.log, with a size cap (when it is full, the old
+// Log of the background service: %USERPROFILE%\.lp-cine-vault-2\service.log, with a size cap (when it is full, the old
 // one becomes service.log.1 and a new one starts, so it never takes more than about twice the cap) and with secrets
 // removed before anything is written. Only native Node modules; the file system comes in as a parameter for the tests.
 

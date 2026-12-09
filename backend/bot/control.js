@@ -51,7 +51,7 @@ export function readBotConfig(file) {
 }
 
 /**
- * The bot of LP Cine Vault. Returns { module, control }:
+ * The bot of LP Cine Vault 2.0. Returns { module, control }:
  *  - module: { name: 'bot', start({ log, dataDir }), stop() } for the service. Not critical: if the bot fails, HTTP goes on.
  *  - control: what the HTTP routes call. Every method answers [status, body] like the other parts of the backend.
  * deps: fetchImpl, now, createRuntime, runtimeDeps (passed on to the runtime), dataDir/log (when not given by the service).

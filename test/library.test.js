@@ -346,7 +346,7 @@ describe('Library: rutas HTTP', () => {
     const auth = createAuth({ file: path.join(tmp, 'auth.json') });
     auth.setPassword({ user: 'admin', password: 'contraseña-buena' });
     const requests = { plan: async () => [200, {}], remove: async () => [200, { ok: true, results: [] }] };
-    const server = createApp(async () => ({}), { allowedOrigins: ['app://lp-cine-vault'], auth, library, requests });
+    const server = createApp(async () => ({}), { allowedOrigins: ['app://lp-cine-vault-2'], auth, library, requests });
     const { port } = await listen(server, '127.0.0.1', 0);
     const get = (pathname, options) => fetch(`http://127.0.0.1:${port}${pathname}`, options);
     try {
@@ -363,7 +363,7 @@ describe('Library: rutas HTTP', () => {
       assert.equal(invalidated, 0);
       const removed = await get('/api/requests/cola-movie-840/delete', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Origin: 'app://lp-cine-vault' },
+        headers: { 'Content-Type': 'application/json', Origin: 'app://lp-cine-vault-2' },
         body: JSON.stringify({ token: 'x' }),
       });
       assert.equal(removed.status, 200);

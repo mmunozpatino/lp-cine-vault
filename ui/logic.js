@@ -136,7 +136,7 @@ function isNewerVersion(latest, current) {
 
 /** Descarga a mano de un archivo de una versión ("Descargar" o "Bajarla a mano"): se abre en el navegador. */
 function releaseDownloadUrl(tag, mobile) {
-  return `https://github.com/mmunozpatino/lp-cine-vault/releases/download/${tag}/${mobile ? 'LP-Cine-Vault.apk' : 'LP-Cine-Vault-Setup.exe'}`;
+  return `https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/download/${tag}/${mobile ? 'LP-Cine-Vault-2.apk' : 'LP-Cine-Vault-2-Setup.exe'}`;
 }
 
 /** changelog.json (lo arma scripts/changelog.mjs) limpio: versiones válidas, de la más nueva a la más vieja. */

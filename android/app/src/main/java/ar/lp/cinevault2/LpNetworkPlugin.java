@@ -1,4 +1,4 @@
-package ar.lp.cinevault;
+package ar.lp.cinevault2;
 
 import android.content.Context;
 import android.content.Intent;
@@ -37,7 +37,7 @@ import java.util.concurrent.Executors;
 @CapacitorPlugin(name = "LpNetwork")
 public class LpNetworkPlugin extends Plugin {
 
-    private static final String PAIR_SCHEME = "lpcinevault";
+    private static final String PAIR_SCHEME = "lpcinevault2";
 
     /** Enlace del QR que todavía no leyó la interfaz. */
     private String pendingPairLink = null;
@@ -145,7 +145,7 @@ public class LpNetworkPlugin extends Plugin {
                 File[] old = dir.listFiles();
                 if (old != null) for (File file : old) file.delete();
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("No se pudo guardar el APK.");
-                File apk = new File(dir, "LP-Cine-Vault-" + release.version + ".apk");
+                File apk = new File(dir, "LP-Cine-Vault-2-" + release.version + ".apk");
                 final int[] lastPercent = { -1 };
                 AppUpdater.download(release, apk, (received, total) -> {
                     int percent = (int) (received * 100 / total);

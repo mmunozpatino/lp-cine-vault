@@ -24,8 +24,8 @@ export function createRealDeps({ emit, env = process.env } = {}) {
     emit,
     dataDir: data,
     // Outside the user's AppData (virtualized for some tools) and without spaces, so the elevated script gets plain paths.
-    workRoot: path.win32.join(programData, 'LPCineVaultSetup'),
-    workDir: path.win32.join(programData, 'LPCineVaultSetup', 'work'),
+    workRoot: path.win32.join(programData, 'LPCineVault2Setup'),
+    workDir: path.win32.join(programData, 'LPCineVault2Setup', 'work'),
     appData,
     localAppData,
     systemDrive: env.SystemDrive || 'C:',

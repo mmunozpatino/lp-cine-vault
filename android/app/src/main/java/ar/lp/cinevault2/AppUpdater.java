@@ -1,4 +1,4 @@
-package ar.lp.cinevault;
+package ar.lp.cinevault2;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -24,9 +24,9 @@ import java.util.regex.Pattern;
  */
 final class AppUpdater {
 
-    static final String REPO = "mmunozpatino/lp-cine-vault";
+    static final String REPO = "mmunozpatino/lp-cine-vault-2.0";
     static final String RELEASES_API = "https://api.github.com/repos/" + REPO + "/releases/latest";
-    static final String APK_NAME = "LP-Cine-Vault.apk";
+    static final String APK_NAME = "LP-Cine-Vault-2.apk";
     static final String DOWNLOAD_PREFIX = "https://github.com/" + REPO + "/releases/download/";
     /** El APK pesa unos 4 MB; más que esto no es nuestro. */
     static final long MAX_BYTES = 100L * 1024 * 1024;
@@ -80,8 +80,8 @@ final class AppUpdater {
     }
 
     static final String LATEST_PAGE = "https://github.com/" + REPO + "/releases/latest";
-    private static final Pattern NO_RELEASE = Pattern.compile("^(?:https://github\\.com)?/mmunozpatino/lp-cine-vault/releases/?$");
-    private static final Pattern TAG = Pattern.compile("^(?:https://github\\.com)?/mmunozpatino/lp-cine-vault/releases/tag/(v\\d+(?:\\.\\d+){1,3})/?$");
+    private static final Pattern NO_RELEASE = Pattern.compile("^(?:https://github\\.com)?/mmunozpatino/lp-cine-vault-2\\.0/releases/?$");
+    private static final Pattern TAG = Pattern.compile("^(?:https://github\\.com)?/mmunozpatino/lp-cine-vault-2\\.0/releases/tag/(v\\d+(?:\\.\\d+){1,3})/?$");
 
     /**
      * La última versión sin la API (que tiene un límite de 60 consultas por hora por IP): github.com redirige
@@ -249,7 +249,7 @@ final class AppUpdater {
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(30000);
         connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "LP-Cine-Vault");
+        connection.setRequestProperty("User-Agent", "LP-Cine-Vault-2");
         return connection;
     }
 

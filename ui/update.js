@@ -4,8 +4,8 @@
 // AppUpdater.java); y qué se baja lo decide siempre ella, nunca la interfaz.
 
 const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
-const SKIPPED_UPDATE_KEY = 'lp-cine-vault:actualizacion-omitida';
-const NEWS_SEEN_KEY = 'lp-cine-vault:novedades-vistas';
+const SKIPPED_UPDATE_KEY = 'lp-cine-vault-2:actualizacion-omitida';
+const NEWS_SEEN_KEY = 'lp-cine-vault-2:novedades-vistas';
 
 /** Un JSON que viaja dentro de la app, o null si no está. */
 async function bundledJson(name) {

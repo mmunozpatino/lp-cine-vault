@@ -1,19 +1,19 @@
-# Reglas de firewall de LP Cine Vault. Requiere administrador. Solo red de casa y Tailscale, en perfil
+# Reglas de firewall de LP Cine Vault 2.0. Requiere administrador. Solo red de casa y Tailscale, en perfil
 # Privado; nunca internet. Es seguro volver a correrlo: reemplaza las reglas con estos mismos nombres.
 #
 # Si el cartel de Windows se cancela la primera vez que la app abre el puerto, Windows crea reglas de
 # bloqueo para el .exe, y un bloqueo gana sobre cualquier permiso. Por eso se borran, y la regla del
 # backend va atada al programa: así Windows no vuelve a preguntar.
-$program = Join-Path $env:LOCALAPPDATA 'Programs\LP Cine Vault\LP Cine Vault.exe'
+$program = Join-Path $env:LOCALAPPDATA 'Programs\LP Cine Vault 2.0\LP Cine Vault 2.0.exe'
 
 Get-NetFirewallApplicationFilter | Where-Object { $_.Program -eq $program } | Get-NetFirewallRule |
-  Where-Object { $_.Action -eq 'Block' -or $_.DisplayName -eq 'lp cine vault.exe' } | ForEach-Object {
+  Where-Object { $_.Action -eq 'Block' -or $_.DisplayName -eq 'lp cine vault 2.0.exe' } | ForEach-Object {
     "Borrada: $($_.DisplayName), accion $($_.Action)"
     $_ | Remove-NetFirewallRule
   }
 
 $remote = @('192.168.1.0/24', '100.64.0.0/10', 'fd7a:115c:a1e0::/48')
-$name = 'LP Cine Vault (LAN y Tailscale)'
+$name = 'LP Cine Vault 2.0 (LAN y Tailscale)'
 Remove-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue
 New-NetFirewallRule -DisplayName $name -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8797 -RemoteAddress $remote -Program $program -Profile Private | Out-Null
 

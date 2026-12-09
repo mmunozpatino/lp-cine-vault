@@ -1,4 +1,4 @@
-# LP Cine Vault (app única)
+# LP Cine Vault 2.0 (app única)
 
 App y servidor de películas y series en un solo instalador. Reemplaza a `lp-media-center` en instalaciones nuevas.
 
@@ -24,7 +24,7 @@ Si se copia código de un repo privado (`pelis-bot`, `media-bot`), revisarlo ant
 Va desde la primera versión publicada. Referencia: `lp-media-center`, sección "Repo público y actualizaciones".
 
 1. **Publicar:** cada push a `main` corre los tests, compila las dos apps y publica `v0.1.<número de corrida>` con
-   `LP-Cine-Vault.apk`, `LP-Cine-Vault-Setup.exe` y `version.json` (novedades, tamaño y SHA-256).
+   `LP-Cine-Vault-2.apk`, `LP-Cine-Vault-2-Setup.exe` y `version.json` (novedades, tamaño y SHA-256).
 2. **Saber la versión:** la escribe el workflow en un archivo que no se commitea. Sin él, la app es de desarrollo y no busca.
 3. **Avisar:** al abrir, cada 6 horas, y con "Buscar actualizaciones" en Ajustes.
 4. **Actualizar ahora:** la parte nativa decide qué bajar, nunca la interfaz, y comprueba tamaño y SHA-256.
@@ -47,9 +47,9 @@ Node 22 o más nuevo. Desde la carpeta del repo (rutas siempre entre comillas: l
 | `npm run service` / `npm run service:stop` | El supervisor a mano / pedirle que frene todo |
 | `npm run app` | Solo la app, sin empaquetar |
 | `npm test` | Todos los tests (`node --test`), con carpetas temporales, puertos libres y programas simulados |
-| `npm run dist` | Instalador `dist\LP-Cine-Vault-Setup.exe` (NSIS, por usuario, sin administrador) |
+| `npm run dist` | Instalador `dist\LP-Cine-Vault-2-Setup.exe` (NSIS, por usuario, sin administrador) |
 | `npm run preview` | La interfaz con un servicio simulado en `http://127.0.0.1:8899/?scenario=ok` (ver "Interfaz") |
-| `npm run apk` | `dist\LP Cine Vault.apk`; firmado con `~/.lp-cine-vault-firma` si existe, si no de depuración |
+| `npm run apk` | `dist\LP Cine Vault 2.0.apk`; firmado con `~/.lp-cine-vault-2-firma` si existe, si no de depuración |
 
 - `backend/`: sin dependencias de npm, solo módulos nativos. `server.js` (rutas y programas; `createApp`, `createDefaultServer`),
   `service.js` (punto de entrada del servicio), `service-modules.js`, `service-log.js`, `service-lock.cjs`, `supervisor.js`,
@@ -57,16 +57,16 @@ Node 22 o más nuevo. Desde la carpeta del repo (rutas siempre entre comillas: l
   Telegram, ver "Bot de Telegram" más abajo).
 - `electron/`: ventana, bandeja, `backend.cjs` (lanza y frena el servicio), `updater.cjs` (actualiza Windows).
 - `ui/`: la interfaz nueva (ver "Interfaz" más abajo), sin paso de armado.
-- `android/`: Capacitor, paquete `ar.lp.cinevault`; `AppUpdater.java` y `LpNetworkPlugin.java` actualizan el APK.
+- `android/`: Capacitor, paquete `ar.lp.cinevault2`; `AppUpdater.java` y `LpNetworkPlugin.java` actualizan el APK.
 - `scripts/`: versiones (`build-info`, `changelog`, `version-json`), `build-apk`, `firewall.ps1`, `reinstalar.ps1`.
 
-**Identidad (convive con la app anterior sin tocarla):** paquete `lp-cine-vault`, `productName` y `.exe` "LP Cine Vault", appId
-`ar.lp.cinevault`, puerto **8797** (la anterior usa 8787), origen `app://lp-cine-vault`, datos en `%USERPROFILE%\.lp-cine-vault`
-(`auth.json`, `features.json`, `orders.json`, `pausa.json`, `jellyfin.key`, `service.log`). Clave de firma local en `~/.lp-cine-vault-firma`.
+**Identidad (convive con la app anterior sin tocarla):** paquete `lp-cine-vault-2`, `productName` y `.exe` "LP Cine Vault 2.0", appId
+`ar.lp.cinevault2`, puerto **8797** (la anterior usa 8787), origen `app://lp-cine-vault-2`, datos en `%USERPROFILE%\.lp-cine-vault-2`
+(`auth.json`, `features.json`, `orders.json`, `pausa.json`, `jellyfin.key`, `service.log`). Clave de firma local en `~/.lp-cine-vault-2-firma`.
 De `%USERPROFILE%\.cine-vault\config.json` (la configuración del otro bot, el instalado) solo se leen, sin escribir, `ports`, `library`,
 `monitor` y la clave de qBittorrent; **nunca** su token, personas, modo ni `mailboxKey`. Para pruebas, `LP_CINE_VAULT_DATA`,
 `LP_CINE_VAULT_PORT` y `LP_CINE_VAULT_HOST` cambian carpeta, puerto y dirección (la app instalada no los usa).
-`scripts/firewall.ps1` crea la regla "LP Cine Vault (LAN y Tailscale)" para el 8797 (hay que correrla con administrador y el
+`scripts/firewall.ps1` crea la regla "LP Cine Vault 2.0 (LAN y Tailscale)" para el 8797 (hay que correrla con administrador y el
 OK de la usuaria; todavía no se corrió). Los datos de la app anterior (`.lp-media-center`) no se leen ni se migran.
 
 ## Servicio de fondo
@@ -90,8 +90,8 @@ app (Electron, bandeja) --lanza--> supervisor.js --levanta/vigila--> service.js 
 - **Frenar de verdad:** `service.stop` en la misma carpeta. El supervisor lo ve, le pide al servicio que cierre (mensaje
   `stop`, 10 s de gracia y después lo fuerza) y termina sin volver a levantarlo. Lo usan `stopBackend()` (el actualizador, antes de
   correr el instalador), `build/installer.nsh` (instalador y desinstalador: pide frenar, espera hasta 10 s y recién
-  entonces cierra "LP Cine Vault.exe", **nunca** "LP Media Center.exe") y `npm run service:stop`.
-- **Registro:** `%USERPROFILE%\.lp-cine-vault\service.log`, lo escribe solo el supervisor (el servicio le manda las líneas por
+  entonces cierra "LP Cine Vault 2.0.exe", **nunca** "LP Media Center.exe") y `npm run service:stop`.
+- **Registro:** `%USERPROFILE%\.lp-cine-vault-2\service.log`, lo escribe solo el supervisor (el servicio le manda las líneas por
   el canal), con tope de 512 KB (pasa a `service.log.1` y empieza otro) y sin claves (`redact` en `service-log.js`).
 - **Módulos (`backend/service-modules.js`):** cada uno es `{ name, start(context), stop(), critical? }`; se arrancan en orden y
   se frenan al revés (8 s de tope cada uno). Un módulo que falla no tira a los demás y queda en estado `failed` con su error.
@@ -271,13 +271,13 @@ los prueban con programas simulados. **Nunca** correr `stop-all` ni `start-all` 
 
 ## Actualizaciones (implementadas igual que en lp-media-center)
 
-Repo `mmunozpatino/lp-cine-vault`. Todo lo decide la parte nativa, nunca la interfaz; ni la última versión ni `version.json`
+Repo `mmunozpatino/lp-cine-vault-2.0`. Todo lo decide la parte nativa, nunca la interfaz; ni la última versión ni `version.json`
 usan la API de GitHub (60 consultas por hora por IP). `electron/updater.cjs` (Windows) y `AppUpdater.java` (Android) leen la
 redirección de `releases/latest`, bajan `version.json` y comprueban tamaño y SHA-256. En Windows, "Actualizar ahora" frena antes
 el servicio (`stopBackend`) y corre el instalador con `--updated /S --force-run`, que lo vuelve a abrir.
 
 - **Workflow** (`.github/workflows/version.yml`): push a `main` -> tests -> APK firmado y instalador -> release `v0.1.<corrida>`
-  con `LP-Cine-Vault.apk`, `LP-Cine-Vault-Setup.exe` y `version.json`. **Sin los secretos `ANDROID_KEYSTORE_BASE64` y
+  con `LP-Cine-Vault-2.apk`, `LP-Cine-Vault-2-Setup.exe` y `version.json`. **Sin los secretos `ANDROID_KEYSTORE_BASE64` y
   `ANDROID_KEYSTORE_PASSWORD` falla en el primer paso**, antes de compilar y de publicar (nunca sale un APK sin firmar o de
   depuración). Las acciones y los commits de GitHub Actions son los mismos que en la referencia.
 - **Sin ninguna release todavía:** no es un error. La redirección va a la lista de versiones (o da 404): la parte nativa
@@ -289,7 +289,7 @@ el servicio (`stopBackend`) y corre el instalador con `--updated /S --force-run`
 ## Convivencia con la app anterior
 
 `lp-media-center` sigue instalada en el servidor real hasta la mudanza (etapa 7). Para no pisarla, esta app usa otro
-identificador (`ar.lp.cinevault`), otra carpeta y otro puerto que el 8787. La app anterior no se actualiza sola a esta:
+identificador (`ar.lp.cinevault2`), otra carpeta y otro puerto que el 8787. La app anterior no se actualiza sola a esta:
 la primera vez se instala a mano.
 
 ## Instalador único: el motor (`backend/setup/`)
@@ -308,7 +308,7 @@ líneas JSON: pasos, `{"type":"admin"}` justo antes del aviso de Windows y una �
   versión, URL, tamaño y hash juntos. Un programa que ya estaba en la PC nunca se toca ni entra en `installedByUs`.
 - **Un solo script con administrador** (`elevated.js`): instala, deja los servicios en Automático y prendidos, estrecha las
   reglas de firewall de los instaladores a la red local, da permisos a las cuentas de servicio solo en las carpetas pedidas y
-  abre 8797 y 8096 solo a `LocalSubnet` (más `100.64.0.0/10` con Tailscale), con reglas `LP Cine Vault - …`. Solo rutas
+  abre 8797 y 8096 solo a `LocalSubnet` (más `100.64.0.0/10` con Tailscale), con reglas `LP Cine Vault 2.0 - …`. Solo rutas
   literales, nunca `%APPDATA%`. Si se rechaza el aviso: error `admin-denied`, se puede reintentar.
 - **Repetible:** `setup.json` (`state`, `mode`, `installedByUs`, `folders`, `ports`) se guarda ANTES de instalar. En una corrida
   instalada por el motor `mode` es `install`; `adopt` escribe `existing`. Lo bajado y verificado no se baja de nuevo.
@@ -331,7 +331,7 @@ líneas JSON: pasos, `{"type":"admin"}` justo antes del aviso de Windows y una �
 
 ## Instalador único: pantallas y NSIS
 
-Un solo `LP-Cine-Vault-Setup.exe` (NSIS, de un clic, por usuario, sin elegir carpeta): instala, abre la app y la app muestra el
+Un solo `LP-Cine-Vault-2-Setup.exe` (NSIS, de un clic, por usuario, sin elegir carpeta): instala, abre la app y la app muestra el
 asistente. Contrato con el motor: `diseno-cine-vault/contrato-instalador.md`. Las pantallas no instalan nada: hablan con el motor.
 
 - **Cuándo abre el asistente** (`needsSetup`, `electron/launch.cjs`, puro y con tests): `setup.json` con `state: done` no; `setup.json`
@@ -344,7 +344,7 @@ asistente. Contrato con el motor: `diseno-cine-vault/contrato-instalador.md`. La
   `electron/engine.cjs` (`runEngine`: `spawn` del mismo `.exe` con `ELECTRON_RUN_AS_NODE=1`, JSON por stdin, líneas por stdout, un
   resultado siempre, aunque el motor se caiga; `runHeadless`), `electron/setup.cjs` (las dos ventanas y sus IPC),
   `electron/setup-preload.cjs` (`window.lpSetup`, mínimo), `ui/setup/` (`index.html`, `uninstall.html`, `logic.js` puro, `view.js`,
-  `screens.js`, `main.js`, `uninstall.js`, `setup.css`; servidos por `app://lp-cine-vault/setup/`, misma CSP estricta, sin
+  `screens.js`, `main.js`, `uninstall.js`, `setup.css`; servidos por `app://lp-cine-vault-2/setup/`, misma CSP estricta, sin
   `innerHTML`, scripts clásicos).
 - **Seguridad de los IPC:** cada pedido se acepta solo si sale de la página `/setup/` de la ventana que lo abrió (se comprueba
   `senderFrame.url` y el id de la ventana). El asistente solo corre `inspect`, `check-folders`, `check-telegram`, `install`, `adopt`; la
@@ -362,13 +362,13 @@ asistente. Contrato con el motor: `diseno-cine-vault/contrato-instalador.md`. La
 - **`--setup-headless`:** solo con `LP_CINE_VAULT_TEST=1`. Lee `LP_CINE_VAULT_ANSWERS` (`{ mode: "install"|"adopt", folders, user,
   password, telegram: { token }|null, tailscale }`) y escribe en `LP_CINE_VAULT_OUT` las líneas del motor (más una `{"type":"command"}`
   antes de cada comando; nunca el pedido). Sale con 0 o 1. Sin candado de instancia y con carpeta de sesión temporal.
-- **Desinstalar:** desde Windows (Aplicaciones) o con "Desinstalar LP Cine Vault" en Ajustes (`lp:uninstall`: abre
-  `Uninstall LP Cine Vault.exe`, al lado del `.exe`, ruta fija). `build/installer.nsh`, en `customUnInit` y ANTES de frenar nada: si NO
-  es `/S` y NO es `--updated`, `ExecWait "LP Cine Vault.exe --uninstall"`; código distinto de 0 = `Quit` sin haber tocado nada. La
+- **Desinstalar:** desde Windows (Aplicaciones) o con "Desinstalar LP Cine Vault 2.0" en Ajustes (`lp:uninstall`: abre
+  `Uninstall LP Cine Vault 2.0.exe`, al lado del `.exe`, ruta fija). `build/installer.nsh`, en `customUnInit` y ANTES de frenar nada: si NO
+  es `/S` y NO es `--updated`, `ExecWait "LP Cine Vault 2.0.exe --uninstall"`; código distinto de 0 = `Quit` sin haber tocado nada. La
   ventana (`--uninstall`, sin candado de instancia, así abre con la app andando) pregunta: solo la app (el servidor sigue andando) o la
   app y los programas de `uninstall-plan`, con "Borrar también la configuración" apagado; "Tus películas, series y descargas no se
   tocan." siempre a la vista; confirmación final, progreso por programa y resultado. Salida 0 = seguir (también con la X ya terminado
-  bien), 1 = cancelar. Después NSIS frena el servicio, cierra "LP Cine Vault.exe" (nunca "LP Media Center"), borra los archivos, los
+  bien), 1 = cancelar. Después NSIS frena el servicio, cierra "LP Cine Vault 2.0.exe" (nunca "LP Media Center"), borra los archivos, los
   accesos directos y el inicio con Windows. `customCheckAppRunning` evita que el desinstalador interactivo cierre la app antes de la
   ventana. Con `/S`: solo la app, sin datos ni ventana. **Crítico:** electron-builder corre el desinstalador viejo en cada
   actualización (`/S ... --updated`): ahí no aparece nada ni se borra nada (doble guarda; la vigila `test/installer-nsis.test.js`).
@@ -436,7 +436,7 @@ La interfaz (Ajustes, celular) es otra parte; acá está el relevo y el módulo 
 celular --HTTPS--> Worker (remote/) -> Durable Object Relay <==WebSocket saliente== módulo `remote` (backend/remote/) -> ordering
 ```
 
-- **Relevo (`remote/`):** Worker `lp-cine-vault-remoto`, ES modules, sin dependencias, con `Relay` (uno por casa, API de hibernación) y `Registry`
+- **Relevo (`remote/`):** Worker `lp-cine-vault-2-remoto`, ES modules, sin dependencias, con `Relay` (uno por casa, API de hibernación) y `Registry`
   (uno solo, aplica `MAX_HOUSES`, 5 por defecto). `wrangler.toml` usa `[[migrations]] new_sqlite_classes` (la forma clásica; el wrangler nuevo
   acepta también `[exports.<Clase>]` y las dos andan). **Lo publica la usuaria a mano** (`npx wrangler deploy` desde `remote/`, ver su README);
   ningún agente publica, ni corre `wrangler login` o `deploy`. Tests en `remote/test/` (Durable Objects simulados, `node --test`); el `npm test`
@@ -474,7 +474,7 @@ celular --HTTPS--> Worker (remote/) -> Durable Object Relay <==WebSocket salient
 
 - **PC, Ajustes → "Fuera de casa":** dirección del relevo ("Probar y guardar"), estado, prender o apagar, celulares activados con "Quitar", y
   "Cómo publicar tu propio relevo". **Celular en casa:** "Usar fuera de casa" (`/api/remote/my-phone`) guarda `{ u, h, d, k, n }` en
-  `localStorage` `lp-cine-vault:fuera`, aparte del emparejamiento; "Dejar de usar" y "Olvidar esta PC" lo borran.
+  `localStorage` `lp-cine-vault-2:fuera`, aparte del emparejamiento; "Dejar de usar" y "Olvidar esta PC" lo borran.
 - **`ui/remote-logic.js`** (puro: lista blanca `remoteCallFor`, AAD, AES-GCM con WebCrypto, errores) y **`ui/remote.js`** (contador guardado ANTES de
   mandar, un pedido por vez). `conn.js` desvía al relevo solo cuando no encuentra la PC; cualquier otra llamada falla sin salir del celular.
 - **Modo remoto:** barra "Fuera de casa", solo Pedir, Pedidos (solo "Cancelar" en lo que espera; "Pedido desde afuera" para `remoto`) y Ajustes

@@ -1,5 +1,5 @@
 // Programas y funciones elegidos: qué se consulta, qué rutas responden y qué muestra la interfaz.
-// Todo con archivos temporales y programas simulados: nunca toca ~/.lp-cine-vault.
+// Todo con archivos temporales y programas simulados: nunca toca ~/.lp-cine-vault-2.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -222,7 +222,7 @@ describe('el backend no consulta lo que no se eligió', () => {
 });
 
 describe('rutas según lo elegido', () => {
-  const ORIGIN = 'app://lp-cine-vault';
+  const ORIGIN = 'app://lp-cine-vault-2';
 
   async function startApp(features) {
     const auth = createAuth({ file: path.join(tmp, `auth-${Math.random().toString(16).slice(2)}.json`) });
@@ -345,7 +345,7 @@ describe('la interfaz muestra solo lo elegido', () => {
 });
 
 describe('buscar los programas de esta PC (asistente)', () => {
-  const ORIGIN = 'app://lp-cine-vault';
+  const ORIGIN = 'app://lp-cine-vault-2';
 
   /** A port where nothing listens. */
   async function closedPort() {

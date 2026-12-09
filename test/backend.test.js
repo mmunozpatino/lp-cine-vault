@@ -564,7 +564,7 @@ describe('claves e IP de LAN', () => {
 });
 
 describe('servidor HTTP', () => {
-  const ORIGIN = 'app://lp-cine-vault';
+  const ORIGIN = 'app://lp-cine-vault-2';
   let server;
   let base;
   let calls = 0;
@@ -782,7 +782,7 @@ describe('frenar y levantar', () => {
   });
 
   describe('por HTTP', () => {
-    const ORIGIN = 'app://lp-cine-vault';
+    const ORIGIN = 'app://lp-cine-vault-2';
     let base;
     const asked = [];
 
@@ -1733,7 +1733,7 @@ describe('actualizar Radarr, Sonarr y Prowlarr', () => {
   });
 
   describe('por HTTP', () => {
-    const ORIGIN = 'app://lp-cine-vault';
+    const ORIGIN = 'app://lp-cine-vault-2';
     let base;
     const asked = [];
     let chosen = resolveFeatures(null);

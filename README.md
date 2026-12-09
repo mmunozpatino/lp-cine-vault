@@ -1,4 +1,4 @@
-# LP Cine Vault
+# LP Cine Vault 2.0
 
 Una sola app, con un solo instalador, para pedir películas y series y verlas en Jellyfin. Para Windows y Android.
 
@@ -8,7 +8,7 @@ En desarrollo: todavía no hay versiones para descargar.
 
 - **Servicio de fondo:** el servidor anda sin ventana abierta. Un supervisor liviano lo levanta al iniciar sesión y lo vuelve a
   levantar si se cae, con espera creciente. Cerrar la ventana o salir desde la bandeja no lo corta. Su registro está en
-  `%USERPROFILE%\.lp-cine-vault\service.log`.
+  `%USERPROFILE%\.lp-cine-vault-2\service.log`.
 - **Actualización dentro de la app**, en la PC y en el celular: avisa al abrir y cada pocas horas, y se puede pedir en Ajustes con
   "Buscar actualizaciones". Las novedades salen de los mensajes de commit.
 - **Bot de Telegram incluido:** el servicio puede atender un bot de Telegram para pedir películas y series, sin Cloudflare ni

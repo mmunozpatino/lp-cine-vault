@@ -11,7 +11,7 @@ import { createOrders } from '../backend/orders.js';
 import { createProfiles, createSearch } from '../backend/orders-search.js';
 import { fakeArr } from './orders-fakes.js';
 
-const ORIGIN = 'app://lp-cine-vault';
+const ORIGIN = 'app://lp-cine-vault-2';
 const lanIp = Object.values(os.networkInterfaces()).flat().find((entry) => entry.family === 'IPv4' && !entry.internal && /^(192\.168|10\.)/.test(entry.address))?.address;
 
 function call(host, pathname, { method = 'GET', headers = {}, body } = {}) {

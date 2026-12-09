@@ -1,4 +1,4 @@
-// The files the engine keeps in the data folder (<datos>, %USERPROFILE%\.lp-cine-vault; LP_CINE_VAULT_DATA in tests):
+// The files the engine keeps in the data folder (<datos>, %USERPROFILE%\.lp-cine-vault-2; LP_CINE_VAULT_DATA in tests):
 //   setup.json    { state: 'started'|'done', mode, installedByUs, folders, ports?, createdFolders?, startedAt, finishedAt, appVersion }
 //                 no secrets, written atomically; the app reads it to know whether the wizard is done.
 //   programs.json the generated user names and passwords of Radarr, Sonarr, Prowlarr, Bazarr and qBittorrent (the person

@@ -33,11 +33,11 @@ describe('configuración del instalador', () => {
     assert.equal(nsis.include, 'build/installer.nsh');
   });
 
-  it('el archivo sigue llamándose LP-Cine-Vault-Setup.exe y los datos no se borran solos al desinstalar', () => {
-    assert.equal(nsis.artifactName, 'LP-Cine-Vault-Setup.${ext}');
+  it('el archivo sigue llamándose LP-Cine-Vault-2-Setup.exe y los datos no se borran solos al desinstalar', () => {
+    assert.equal(nsis.artifactName, 'LP-Cine-Vault-2-Setup.${ext}');
     assert.equal(nsis.deleteAppDataOnUninstall, false);
-    assert.equal(pkg.build.appId, 'ar.lp.cinevault');
-    assert.equal(pkg.build.productName, 'LP Cine Vault');
+    assert.equal(pkg.build.appId, 'ar.lp.cinevault2');
+    assert.equal(pkg.build.productName, 'LP Cine Vault 2.0');
   });
 
   it('el motor y las pantallas viajan en la app, y el motor desempaquetado', () => {
@@ -107,11 +107,11 @@ describe('desinstalar: la ventana va antes de frenar o borrar nada', () => {
 });
 
 describe('la app anterior y los datos', () => {
-  it('el cierre forzado es solo de "LP Cine Vault.exe": nunca "LP Media Center"', () => {
+  it('el cierre forzado es solo de "LP Cine Vault 2.0.exe": nunca "LP Media Center"', () => {
     const kills = nsh.match(/taskkill[^\n]*/g) ?? [];
     assert.ok(kills.length >= 1);
     for (const kill of kills) {
-      assert.match(kill, /\/IM "LP Cine Vault\.exe"/);
+      assert.match(kill, /\/IM "LP Cine Vault 2.0\.exe"/);
       assert.doesNotMatch(kill, /Media Center/i);
     }
     assert.doesNotMatch(code(nsh), /LP Media Center|\.lp-media-center|\.cine-vault|F:\\|D:\\/i);
@@ -123,7 +123,7 @@ describe('la app anterior y los datos', () => {
     assert.match(stop, /IntCmp \$1 50/);
   });
 
-  it('el instalador y el desinstalador interactivo nunca borran los datos del usuario (.lp-cine-vault)', () => {
+  it('el instalador y el desinstalador interactivo nunca borran los datos del usuario (.lp-cine-vault-2)', () => {
     assert.doesNotMatch(code(nsh), /RMDir|Delete\s/);
     assert.ok(!code(nsh).includes('delete-app-data'));
   });
@@ -155,8 +155,8 @@ describe('Windows se entera por el workflow', () => {
 
   it('sigue publicando el instalador, el APK y version.json', () => {
     assert.match(workflow, /npx electron-builder --win nsis/);
-    assert.match(workflow, /LP-Cine-Vault-Setup\.exe/);
-    assert.match(workflow, /LP-Cine-Vault\.apk/);
+    assert.match(workflow, /LP-Cine-Vault-2-Setup\.exe/);
+    assert.match(workflow, /LP-Cine-Vault-2\.apk/);
     assert.match(workflow, /version\.json/);
     // La versión del instalador sale de la corrida: es la que compara con la ya instalada.
     assert.match(workflow, /npm version \$env:LP_VERSION/);
@@ -168,7 +168,7 @@ describe('el cableado de la app con el instalador', () => {
   const require = createRequire(import.meta.url);
 
   it('el botón de Ajustes abre el desinstalador por una ruta fija, al lado del .exe', () => {
-    assert.match(main, /'Uninstall LP Cine Vault\.exe'/);
+    assert.match(main, /'Uninstall LP Cine Vault 2.0\.exe'/);
     assert.match(main, /path\.dirname\(process\.execPath\)/);
     const handler = main.slice(main.indexOf("ipcMain.handle('lp:uninstall'"), main.indexOf('if (mode ===', main.indexOf("ipcMain.handle('lp:uninstall'")));
     assert.match(handler, /senderFrame/);

@@ -1,5 +1,5 @@
 // What the bot needs from its own settings (<data folder>\bot.json), and how each piece is checked. Pure helpers.
-// The bot always runs "simple": no mailbox on the internet. LP Cine Vault's service reads Telegram itself (long polling)
+// The bot always runs "simple": no mailbox on the internet. LP Cine Vault 2.0's service reads Telegram itself (long polling)
 // and runs the same mailbox code inside (agent/simple.js), with a local database. With the PC off nobody answers, but
 // Telegram keeps the messages for 24 hours and the bot handles them once it is back. None of the keys is ever logged.
 

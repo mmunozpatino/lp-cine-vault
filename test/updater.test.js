@@ -11,14 +11,14 @@ const { INSTALLER_ARGS, downloadInstaller, installLatest, isNewerVersion, latest
 
 const BYTES = Buffer.from('instalador de ejemplo '.repeat(1000));
 const SHA = crypto.createHash('sha256').update(BYTES).digest('hex');
-const URL_OK = 'https://github.com/mmunozpatino/lp-cine-vault/releases/download/v0.1.9/LP-Cine-Vault-Setup.exe';
+const URL_OK = 'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/download/v0.1.9/LP-Cine-Vault-2-Setup.exe';
 
 function release({ tag = 'v0.1.9', url = URL_OK, digest = 'sha256:' + SHA, size = BYTES.length } = {}) {
   return {
     tag_name: tag,
     assets: [
-      { name: 'LP-Cine-Vault.apk', browser_download_url: URL_OK.replace('Setup.exe', '.apk'), digest: 'sha256:' + SHA, size: 10 },
-      { name: 'LP-Cine-Vault-Setup.exe', browser_download_url: url, digest, size },
+      { name: 'LP-Cine-Vault-2.apk', browser_download_url: URL_OK.replace('Setup.exe', '.apk'), digest: 'sha256:' + SHA, size: 10 },
+      { name: 'LP-Cine-Vault-2-Setup.exe', browser_download_url: url, digest, size },
     ],
   };
 }
@@ -36,14 +36,14 @@ function streamResponse(bytes, status = 200) {
   return new Response(body, { status });
 }
 
-const LATEST = 'https://github.com/mmunozpatino/lp-cine-vault/releases/latest';
-const manifestUrl = (tag) => `https://github.com/mmunozpatino/lp-cine-vault/releases/download/${tag}/version.json`;
+const LATEST = 'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/latest';
+const manifestUrl = (tag) => `https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/download/${tag}/version.json`;
 
 function manifest({ version = '0.1.9', sha256 = SHA, size = BYTES.length, notes = '- Uno\n- Dos\n' } = {}) {
   return {
     version,
     notes,
-    assets: { 'LP-Cine-Vault.apk': { size: 10, sha256: SHA }, 'LP-Cine-Vault-Setup.exe': { size, sha256 } },
+    assets: { 'LP-Cine-Vault-2.apk': { size: 10, sha256: SHA }, 'LP-Cine-Vault-2-Setup.exe': { size, sha256 } },
   };
 }
 
@@ -56,7 +56,7 @@ function fakeFetch({ rel = release(), bytes = BYTES, tag = 'v0.1.9', man = null,
   const fetchImpl = async (url, options = {}) => {
     calls.push(url);
     if (url === LATEST && options.method === 'HEAD') {
-      return new Response(null, { status: 302, headers: { location: `https://github.com/mmunozpatino/lp-cine-vault/releases/tag/${tag}` } });
+      return new Response(null, { status: 302, headers: { location: `https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/tag/${tag}` } });
     }
     if (url === manifestUrl(tag)) {
       if (manText !== null) return new Response(manText);
@@ -83,7 +83,7 @@ test('toma el instalador de Windows con su huella', () => {
 });
 
 test('rechaza instaladores de otro lado, sin huella o de tamaño raro', () => {
-  assert.throws(() => pickInstaller(release({ url: 'https://example.com/LP-Cine-Vault-Setup.exe' })), /dirección/);
+  assert.throws(() => pickInstaller(release({ url: 'https://example.com/LP-Cine-Vault-2-Setup.exe' })), /dirección/);
   assert.throws(() => pickInstaller(release({ url: URL_OK.replace('mmunozpatino', 'otra') })), /dirección/);
   assert.throws(() => pickInstaller(release({ digest: null })), /huella/);
   assert.throws(() => pickInstaller(release({ digest: 'md5:abc' })), /huella/);
@@ -139,12 +139,12 @@ test('no instala si ya está al día, si es de desarrollo o si la huella falla',
 
 test('lee la última versión de la redirección, sin seguirla ni usar la API', async () => {
   const { fetchLatestTag, tagFromLocation } = require('../electron/updater.cjs');
-  assert.equal(tagFromLocation('https://github.com/mmunozpatino/lp-cine-vault/releases/tag/v0.1.15'), 'v0.1.15');
+  assert.equal(tagFromLocation('https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/tag/v0.1.15'), 'v0.1.15');
   assert.equal(tagFromLocation('https://github.com/otra/repo/releases/tag/v9.9.9'), null);
   const seen = [];
-  const redirect = async (url, options) => (seen.push([url, options.method, options.redirect]), new Response(null, { status: 302, headers: { location: 'https://github.com/mmunozpatino/lp-cine-vault/releases/tag/v0.1.15' } }));
+  const redirect = async (url, options) => (seen.push([url, options.method, options.redirect]), new Response(null, { status: 302, headers: { location: 'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/tag/v0.1.15' } }));
   assert.equal(await fetchLatestTag(redirect), 'v0.1.15');
-  assert.deepEqual(seen, [['https://github.com/mmunozpatino/lp-cine-vault/releases/latest', 'HEAD', 'manual']]);
+  assert.deepEqual(seen, [['https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/latest', 'HEAD', 'manual']]);
   await assert.rejects(fetchLatestTag(async () => new Response('', { status: 200 })), /no informó/);
   await assert.rejects(fetchLatestTag(async () => new Response(null, { status: 302, headers: { location: 'https://evil.example/x' } })), /no informó/);
 });
@@ -181,14 +181,14 @@ test('con net de Electron: toma el destino de la redirección sin seguirla', asy
   const { latestTagWithNet } = require('../electron/updater.cjs');
   const fakeNet = (event, ...args) => ({
     request(options) {
-      assert.deepEqual(options, { url: 'https://github.com/mmunozpatino/lp-cine-vault/releases/latest', method: 'HEAD', redirect: 'manual' });
+      assert.deepEqual(options, { url: 'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/latest', method: 'HEAD', redirect: 'manual' });
       const request = new EventEmitter();
       request.abort = () => {};
       request.end = () => setImmediate(() => request.emit(event, ...args));
       return request;
     },
   });
-  assert.equal(await latestTagWithNet(fakeNet('redirect', 302, 'HEAD', 'https://github.com/mmunozpatino/lp-cine-vault/releases/tag/v0.1.15')), 'v0.1.15');
+  assert.equal(await latestTagWithNet(fakeNet('redirect', 302, 'HEAD', 'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/tag/v0.1.15')), 'v0.1.15');
   await assert.rejects(latestTagWithNet(fakeNet('redirect', 302, 'HEAD', 'https://evil.example/releases/tag/v9.0.0')), /no informó/);
   await assert.rejects(latestTagWithNet(fakeNet('response', {})), /no informó/);
   await assert.rejects(latestTagWithNet(fakeNet('error', new Error('x'))), /No se pudo/);
@@ -215,7 +215,7 @@ test('version.json: la versión tiene que ser la del tag y la dirección la arma
   const parsed = parseManifest(manifest(), 'v0.1.9');
   assert.deepEqual(parsed, { version: '0.1.9', notes: '- Uno\n- Dos', installer: { version: '0.1.9', url: URL_OK, sha256: SHA, size: BYTES.length } });
   // Una dirección dentro del archivo se ignora.
-  const withUrl = { ...manifest(), assets: { 'LP-Cine-Vault-Setup.exe': { size: 5, sha256: SHA, url: 'https://evil.example/x.exe' } } };
+  const withUrl = { ...manifest(), assets: { 'LP-Cine-Vault-2-Setup.exe': { size: 5, sha256: SHA, url: 'https://evil.example/x.exe' } } };
   assert.equal(parseManifest(withUrl, 'v0.1.9').installer.url, URL_OK);
   assert.throws(() => parseManifest(manifest({ version: '0.1.8' }), 'v0.1.9'), /no coincide/);
   assert.throws(() => parseManifest(manifest(), '0.1.9'), /inválida/);
@@ -251,7 +251,7 @@ test('aviso: novedades de version.json, sin la API; al día, sin bajar nada más
 test('sin ninguna versión publicada no es un error: no hay nada que ofrecer', async () => {
   const { EventEmitter } = require('node:events');
   const { fetchLatestTag, installLatest, latestRelease, latestTagWithNet } = require('../electron/updater.cjs');
-  const toList = async () => new Response(null, { status: 302, headers: { location: 'https://github.com/mmunozpatino/lp-cine-vault/releases' } });
+  const toList = async () => new Response(null, { status: 302, headers: { location: 'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases' } });
   assert.equal(await fetchLatestTag(toList), null);
   assert.equal(await fetchLatestTag(async () => new Response(null, { status: 404 })), null);
   assert.deepEqual(await latestRelease({ currentVersion: '0.1.1', fetchImpl: async () => assert.fail('no debería pedir nada más'), latestTag: async () => null }), { tag: null, notes: '' });
@@ -264,7 +264,7 @@ test('sin ninguna versión publicada no es un error: no hay nada que ofrecer', a
       return request;
     },
   });
-  assert.equal(await latestTagWithNet(fakeNet('redirect', 302, 'HEAD', 'https://github.com/mmunozpatino/lp-cine-vault/releases')), null);
+  assert.equal(await latestTagWithNet(fakeNet('redirect', 302, 'HEAD', 'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases')), null);
   assert.equal(await latestTagWithNet(fakeNet('response', { statusCode: 404 })), null);
 });
 

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- The Telegram bot on the wizard's last page: a small robot in a violet chat bubble, in LP Cine Vault's colors. Our
+  <!-- The Telegram bot on the wizard's last page: a small robot in a violet chat bubble, in LP Cine Vault 2.0's colors. Our
        own drawing: never Telegram's logo. installer/icon/make-icon.mjs makes the Windows wizard's .bmp copies. -->
   <defs>
     <linearGradient id="bot-gold" x1="0" y1="0" x2="1" y2="1">

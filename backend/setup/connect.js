@@ -276,9 +276,9 @@ async function ensureJellyfinKey(session, ctx) {
     const ok = await client(ctx.fetchImpl, appUrl('jellyfin', ctx), { Authorization: `MediaBrowser Token="${current}"` })('GET', '/Devices').then(() => true, () => false);
     if (ok) return null;
   }
-  await session.api('POST', `/Auth/Keys?${new URLSearchParams({ app: 'LP Cine Vault' })}`);
+  await session.api('POST', `/Auth/Keys?${new URLSearchParams({ app: 'LP Cine Vault 2.0' })}`);
   const keys = await session.api('GET', '/Auth/Keys');
-  const mine = (keys?.Items ?? []).filter((k) => k.AppName === 'LP Cine Vault').at(-1);
+  const mine = (keys?.Items ?? []).filter((k) => k.AppName === 'LP Cine Vault 2.0').at(-1);
   return typeof mine?.AccessToken === 'string' && /^[A-Za-z0-9]{16,128}$/.test(mine.AccessToken) ? mine.AccessToken : null;
 }
 

@@ -8,9 +8,9 @@ const LONG_TIMEOUT_MS = 600000;
 const PROBE_TIMEOUT_MS = 1500;
 const SCAN_TIMEOUT_MS = 2000;
 const SCAN_CONCURRENCY = 24;
-const MOBILE_KEY = 'lp-cine-vault:celular';
-const RELEASES_PAGE = 'https://github.com/mmunozpatino/lp-cine-vault/releases';
-const APK_DOWNLOAD_URL = 'https://github.com/mmunozpatino/lp-cine-vault/releases/latest/download/LP-Cine-Vault.apk';
+const MOBILE_KEY = 'lp-cine-vault-2:celular';
+const RELEASES_PAGE = 'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases';
+const APK_DOWNLOAD_URL = 'https://github.com/mmunozpatino/lp-cine-vault-2.0/releases/latest/download/LP-Cine-Vault-2.apk';
 
 const pageParams = new URLSearchParams(location.search);
 // Solo la vista previa de desarrollo (scripts/preview.mjs) abre la interfaz por http en 127.0.0.1 sin Capacitor ni Electron, y

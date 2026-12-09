@@ -1,4 +1,4 @@
-// Administrador de LP Cine Vault: crearlo, restablecerlo y errores claros. Siempre con un archivo temporal.
+// Administrador de LP Cine Vault 2.0: crearlo, restablecerlo y errores claros. Siempre con un archivo temporal.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -67,7 +67,7 @@ describe('administrador', () => {
   test('el estado dice quién es el administrador, nunca el hash', async () => {
     const auth = newAuth();
     auth.setPassword({ user: 'ana', password: 'una-clave-larga' });
-    const server = createApp(async () => ({ parts: [] }), { allowedOrigins: ['app://lp-cine-vault'], auth });
+    const server = createApp(async () => ({ parts: [] }), { allowedOrigins: ['app://lp-cine-vault-2'], auth });
     const { port } = await listen(server, '127.0.0.1', 0);
     try {
       const status = await (await fetch(`http://127.0.0.1:${port}/api/status`)).json();

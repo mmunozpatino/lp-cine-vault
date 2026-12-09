@@ -1,5 +1,5 @@
 // Las ventanas del instalador único: el asistente de instalación y la ventana de desinstalación. Cada una es una página
-// de ui/setup/ servida por app://lp-cine-vault/setup/, con su preload mínimo (setup-preload.cjs). Hablan con el motor
+// de ui/setup/ servida por app://lp-cine-vault-2/setup/, con su preload mínimo (setup-preload.cjs). Hablan con el motor
 // (backend/setup/cli.js) por acá, con una lista fija de comandos por ventana y solo si el pedido sale de esa ventana.
 
 const fs = require('node:fs');
@@ -43,7 +43,7 @@ function createSetupWindows(deps) {
       useContentSize: true,
       show: false,
       icon: iconPath,
-      title: kind === 'setup' ? 'Instalador de LP Cine Vault' : 'Desinstalar LP Cine Vault',
+      title: kind === 'setup' ? 'Instalador de LP Cine Vault 2.0' : 'Desinstalar LP Cine Vault 2.0',
       backgroundColor: '#08090d',
       autoHideMenuBar: true,
       fullscreenable: false,
@@ -76,11 +76,11 @@ function createSetupWindows(deps) {
       const busy = Boolean(info.run);
       const choice = dialog.showMessageBoxSync(info.win, {
         type: 'question',
-        title: 'Instalador de LP Cine Vault',
+        title: 'Instalador de LP Cine Vault 2.0',
         message: busy ? '¿Cortar la instalación?' : '¿Salir del instalador?',
         detail: busy
-          ? 'Lo que ya se hizo queda hecho, y la próxima vez que abras LP Cine Vault sigue desde donde quedó.'
-          : 'No se instaló nada todavía. Podés volver a abrir LP Cine Vault cuando quieras.',
+          ? 'Lo que ya se hizo queda hecho, y la próxima vez que abras LP Cine Vault 2.0 sigue desde donde quedó.'
+          : 'No se instaló nada todavía. Podés volver a abrir LP Cine Vault 2.0 cuando quieras.',
         buttons: [busy ? 'Cortar la instalación' : 'Salir', 'Seguir acá'],
         defaultId: 1,
         cancelId: 1,
@@ -96,7 +96,7 @@ function createSetupWindows(deps) {
     // Desinstalar: sin tocar nada todavía, la X es "Cancelar" (código 1); ya hecho, es "Terminar" (código 0).
     event.preventDefault();
     if (info.run) {
-      dialog.showMessageBoxSync(info.win, { type: 'info', title: 'Desinstalar LP Cine Vault', message: 'Todavía se está desinstalando.', detail: 'Esperá a que termine.', buttons: ['Entendido'], noLink: true });
+      dialog.showMessageBoxSync(info.win, { type: 'info', title: 'Desinstalar LP Cine Vault 2.0', message: 'Todavía se está desinstalando.', detail: 'Esperá a que termine.', buttons: ['Entendido'], noLink: true });
       return;
     }
     info.allowClose = true;

@@ -10,7 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import { createApp, createAuth, listen } from '../backend/server.js';
 import { phoneCrypto, startedRemote, tempDir } from './remote-fakes.js';
 
-const ORIGIN = 'app://lp-cine-vault';
+const ORIGIN = 'app://lp-cine-vault-2';
 const lanIp = Object.values(os.networkInterfaces()).flat().find((entry) => entry.family === 'IPv4' && !entry.internal && /^(192\.168|10\.)/.test(entry.address))?.address;
 
 function call(host, pathname, { method = 'GET', headers = {}, body } = {}) {

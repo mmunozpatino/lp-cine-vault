@@ -575,7 +575,7 @@ function buildRemoteCard() {
     return node;
   }
   const relay = field('Dirección del relevo', 'text', '', 'La pasa quien publicó el relevo. Empieza con https:// y termina en .workers.dev (o es un dominio propio).');
-  relay.input.placeholder = 'https://lp-cine-vault-remoto.ejemplo.workers.dev';
+  relay.input.placeholder = 'https://lp-cine-vault-2-remoto.ejemplo.workers.dev';
   relay.input.inputMode = 'url';
   relay.input.addEventListener('input', () => {
     refs.dirty = true;
@@ -737,7 +737,7 @@ function buildVersionCard() {
     ? h(
         'div',
         { class: 'row' },
-        button('Desinstalar LP Cine Vault', async () => {
+        button('Desinstalar LP Cine Vault 2.0', async () => {
           try {
             await window.lpDesktop.uninstall();
             result.textContent = 'Se abrió el desinstalador de Windows. Ahí elegís qué quitar; si cancelás, no se toca nada.';

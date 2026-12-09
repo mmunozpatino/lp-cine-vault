@@ -13,19 +13,19 @@ test('version.json con novedades, tamaño y huella de cada archivo', () => {
     version: '0.1.40',
     notes: '- Cambio\n',
     files: [
-      { name: 'LP-Cine-Vault.apk', bytes: Buffer.from('hola') },
-      { name: 'LP-Cine-Vault-Setup.exe', bytes: Buffer.from('chau!') },
+      { name: 'LP-Cine-Vault-2.apk', bytes: Buffer.from('hola') },
+      { name: 'LP-Cine-Vault-2-Setup.exe', bytes: Buffer.from('chau!') },
     ],
   });
   assert.deepEqual(data, {
     version: '0.1.40',
     notes: '- Cambio',
     assets: {
-      'LP-Cine-Vault.apk': { size: 4, sha256: SHA_HOLA },
-      'LP-Cine-Vault-Setup.exe': { size: 5, sha256: data.assets['LP-Cine-Vault-Setup.exe'].sha256 },
+      'LP-Cine-Vault-2.apk': { size: 4, sha256: SHA_HOLA },
+      'LP-Cine-Vault-2-Setup.exe': { size: 5, sha256: data.assets['LP-Cine-Vault-2-Setup.exe'].sha256 },
     },
   });
-  assert.match(data.assets['LP-Cine-Vault-Setup.exe'].sha256, /^[a-f0-9]{64}$/);
+  assert.match(data.assets['LP-Cine-Vault-2-Setup.exe'].sha256, /^[a-f0-9]{64}$/);
 });
 
 test('version.json rechaza versiones, nombres y archivos raros', () => {
@@ -39,10 +39,10 @@ test('version.json rechaza versiones, nombres y archivos raros', () => {
 
 test('version.json desde la línea de comandos, como en el workflow', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lp-version-'));
-  fs.writeFileSync(path.join(dir, 'LP-Cine-Vault.apk'), 'hola');
+  fs.writeFileSync(path.join(dir, 'LP-Cine-Vault-2.apk'), 'hola');
   fs.writeFileSync(path.join(dir, 'novedades.md'), '- Uno\n- Dos\n');
   const script = path.join(import.meta.dirname, '..', 'scripts', 'version-json.mjs');
-  execFileSync(process.execPath, [script, '0.1.41', path.join(dir, 'novedades.md'), path.join(dir, 'version.json'), path.join(dir, 'LP-Cine-Vault.apk')]);
+  execFileSync(process.execPath, [script, '0.1.41', path.join(dir, 'novedades.md'), path.join(dir, 'version.json'), path.join(dir, 'LP-Cine-Vault-2.apk')]);
   const data = JSON.parse(fs.readFileSync(path.join(dir, 'version.json'), 'utf8'));
-  assert.deepEqual(data, { version: '0.1.41', notes: '- Uno\n- Dos', assets: { 'LP-Cine-Vault.apk': { size: 4, sha256: SHA_HOLA } } });
+  assert.deepEqual(data, { version: '0.1.41', notes: '- Uno\n- Dos', assets: { 'LP-Cine-Vault-2.apk': { size: 4, sha256: SHA_HOLA } } });
 });

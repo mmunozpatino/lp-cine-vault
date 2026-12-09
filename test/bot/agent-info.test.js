@@ -67,7 +67,7 @@ test('the routes for the old installer no longer exist', async () => {
 test('/status shows the version of the app', async () => {
   await api('GET', '/api/pending', { 'x-agent-version': '0.1.5' });
   await hook(say('/status'));
-  assert.match(sent.at(-1).body.text, /LP Cine Vault: versión 0.1.5/);
+  assert.match(sent.at(-1).body.text, /LP Cine Vault 2.0: versión 0.1.5/);
   assert.doesNotMatch(sent.at(-1).body.text, /instalador|LP-CineVault-Bot|releases/i);
 
   await api('GET', '/api/pending', { 'x-agent-version': 'dev' });
@@ -78,12 +78,12 @@ test('/status shows the version of the app', async () => {
 test('/status says nothing about the version when the program does not send it', async () => {
   await api('GET', '/api/pending');
   await hook(say('/status'));
-  assert.doesNotMatch(sent.at(-1).body.text, /LP Cine Vault: versión/);
+  assert.doesNotMatch(sent.at(-1).body.text, /LP Cine Vault 2.0: versión/);
 });
 
 test('/status explains what a PC that is off means, without Cloudflare or an installer', async () => {
   env.BOT_MODE = 'simple';
   await hook(say('/status'));
-  assert.match(sent.at(-1).body.text, /dentro de LP Cine Vault/);
+  assert.match(sent.at(-1).body.text, /dentro de LP Cine Vault 2.0/);
   assert.doesNotMatch(sent.at(-1).body.text, /Cloudflare|instalador/i);
 });

@@ -12,9 +12,9 @@ const { runHeadless, engineScriptPath } = require('./engine.cjs');
 const { needsSetup, parseLaunch, startupMode } = require('./launch.cjs');
 const { createSetupWindows } = require('./setup.cjs');
 
-// La interfaz se sirve como app://lp-cine-vault, el único origen que acepta el backend. No se marca
+// La interfaz se sirve como app://lp-cine-vault-2, el único origen que acepta el backend. No se marca
 // como `secure`: la app va a pedirle datos por HTTP a la IP de LAN, y un origen seguro lo bloquearía.
-const APP_HOST = 'lp-cine-vault';
+const APP_HOST = 'lp-cine-vault-2';
 const APP_URL = `app://${APP_HOST}/index.html`;
 const UI_DIR = path.join(__dirname, '..', 'ui');
 const ICON_PATH = path.join(__dirname, '..', 'build', 'icon.png');
@@ -98,7 +98,7 @@ function createMainWindow({ hidden, hash = '' }) {
     height: 860,
     minWidth: 380,
     minHeight: 500,
-    title: 'LP Cine Vault',
+    title: 'LP Cine Vault 2.0',
     webPreferences: { ...hardened, preload: path.join(__dirname, 'preload.cjs') },
   });
   // La interfaz pide el navegador con window.open(url, 'navegador'); sin ese nombre, abre Seerr en su ventana.
@@ -155,11 +155,11 @@ function createTray() {
     }
   }
   tray = new Tray(image);
-  tray.setToolTip('LP Cine Vault');
+  tray.setToolTip('LP Cine Vault 2.0');
   const version = currentVersion();
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Abrir LP Cine Vault', click: showMainWindow },
+      { label: 'Abrir LP Cine Vault 2.0', click: showMainWindow },
       { type: 'separator' },
       { label: version ? `Versión ${version}` : 'Versión de desarrollo', enabled: false },
       { label: 'Buscar actualizaciones', click: checkUpdatesFromTray },
@@ -253,7 +253,7 @@ async function fetchLatestRelease() {
 
 /** El desinstalador de Windows queda al lado del .exe de la app instalada; la ruta es fija, nunca viene de la interfaz. */
 function uninstallerPath() {
-  return path.join(path.dirname(process.execPath), 'Uninstall LP Cine Vault.exe');
+  return path.join(path.dirname(process.execPath), 'Uninstall LP Cine Vault 2.0.exe');
 }
 
 // --- Arranque ---
@@ -319,7 +319,7 @@ function registerAppIpc() {
       return { ok: false, message: 'No se pudo levantar el servicio.' };
     }
   });
-  // "Desinstalar LP Cine Vault" de Ajustes: abre el desinstalador de Windows, que pregunta antes de tocar nada. La ruta la fija
+  // "Desinstalar LP Cine Vault 2.0" de Ajustes: abre el desinstalador de Windows, que pregunta antes de tocar nada. La ruta la fija
   // este código; la interfaz no pasa nada.
   ipcMain.handle('lp:uninstall', (event) => {
     const url = event.senderFrame?.url ?? '';
@@ -341,7 +341,7 @@ function registerAppIpc() {
 if (mode === 'uninstall' || mode === 'headless') {
   // Estas ejecuciones no usan el candado de una sola instancia: la desinstalación tiene que poder abrirse con la app
   // andando, y la corrida sin ventanas no compite con nadie. Van con su propia carpeta de sesión.
-  app.setPath('userData', path.join(app.getPath('temp'), `lp-cine-vault-${mode}`));
+  app.setPath('userData', path.join(app.getPath('temp'), `lp-cine-vault-2-${mode}`));
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     if (mode === 'headless') {

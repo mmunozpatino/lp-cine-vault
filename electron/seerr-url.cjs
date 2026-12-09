@@ -41,7 +41,7 @@ const isServiceUrl = (text, ports) => isAllowedUrl(text, servicePorts(ports));
 function isReleaseUrl(text) {
   try {
     const url = new URL(text);
-    const base = '/mmunozpatino/lp-cine-vault/releases';
+    const base = '/mmunozpatino/lp-cine-vault-2.0/releases';
     return url.protocol === 'https:' && url.hostname === 'github.com' && (url.pathname === base || url.pathname.startsWith(base + '/'));
   } catch {
     return false;

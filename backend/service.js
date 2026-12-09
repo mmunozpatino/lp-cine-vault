@@ -1,4 +1,4 @@
-// Entry point of the background service of LP Cine Vault: the process that keeps working with no window open. The
+// Entry point of the background service of LP Cine Vault 2.0: the process that keeps working with no window open. The
 // supervisor (backend/supervisor.js) starts it with the app's own .exe as Node; `npm run backend` starts it by hand.
 //
 // The service is a list of modules (backend/service-modules.js) started and stopped together: the HTTP backend and the
@@ -148,7 +148,7 @@ async function main() {
     shutdown(1);
   });
 
-  log.info(`Servicio de LP Cine Vault arrancando (pid ${process.pid}, puerto ${LISTEN.port}).`);
+  log.info(`Servicio de LP Cine Vault 2.0 arrancando (pid ${process.pid}, puerto ${LISTEN.port}).`);
   await service.start();
   const failed = registry.failedCritical();
   if (failed.length) {
