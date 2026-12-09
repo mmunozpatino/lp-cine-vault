@@ -1,8 +1,9 @@
 // Vista previa de desarrollo de la interfaz: `npm run preview`. Sirve la carpeta ui/ y un servicio SIMULADO con datos inventados,
 // solo en 127.0.0.1 (puerto 8899). No toca ningún programa, ninguna carpeta del usuario ni internet; frenar o prender solo cambia
-// datos en memoria. Se abre con http://127.0.0.1:8899/?scenario=ok|problem|down|stopped|firstrun|searchdown|sourcesdown|nosources|care y, para ver la versión del
+// datos en memoria. Se abre con http://127.0.0.1:8899/?scenario=ok|problem|down|stopped|firstrun|searchdown|sourcesdown|nosources|care|remote|remote-off|remote-down y, para ver la versión del
 // celular, con &mobile=1. Abrir el index con ?scenario reinicia el escenario. No viaja en la app (la carpeta scripts/ queda fuera).
 
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
@@ -14,7 +15,7 @@ const UI_DIR = fileURLToPath(new URL('../ui/', import.meta.url));
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PREVIEW_PORT ?? 8899);
 const DEMO_PASSWORD = 'demo1234';
-const SCENARIOS = ['ok', 'problem', 'down', 'stopped', 'firstrun', 'searchdown', 'sourcesdown', 'nosources', 'care'];
+const SCENARIOS = ['ok', 'problem', 'down', 'stopped', 'firstrun', 'searchdown', 'sourcesdown', 'nosources', 'care', 'remote', 'remote-off', 'remote-down'];
 const CARE_IDS = ['jellyfin', 'radarr', 'sonarr', 'prowlarr', 'qbittorrent', 'bazarr'];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 
@@ -176,6 +177,10 @@ function handleOrderPost(pathname, body) {
   return [404, { error: 'No existe' }];
 }
 
+function profilesBody() {
+  return { movie: { profiles: PROFILE_LIST, default: '1080-latino' }, tv: { profiles: PROFILE_LIST, default: '1080-latino' }, warnings: [] };
+}
+
 function ordersBody() {
   const local = state.orders.map((order) => ({ ...order }));
   const items = mergeOrders({
@@ -187,6 +192,103 @@ function ordersBody() {
     paused: state.paused,
   });
   return { items, errors: { downloads: [], requests: null } };
+}
+
+// --- Fuera de casa (simulado) ---
+// El relevo de mentira habla el mismo protocolo del contrato (AES-256-GCM con la AAD de la casa, el dispositivo y el contador) con una
+// clave INVENTADA que solo sirve acá. Escenarios: `remote` (la PC de casa no se alcanza por la red; los pedidos van por el relevo),
+// `remote-off` (el relevo dice pc-offline) y `remote-down` (el relevo falla). En los tres, `GET /__preview/home` simula que el celular
+// volvió a casa. En el resto de los escenarios, "Usar fuera de casa" entrega estas mismas credenciales de mentira.
+const REMOTE_HOUSE = 'EjemploCasaEjemploCasa';
+const REMOTE_DEVICE = 'dispositivo-ejemplo';
+const REMOTE_KEY = Buffer.from(Array.from({ length: 32 }, (_, index) => (index * 7 + 3) & 255));
+const b64u = (buffer) => Buffer.from(buffer).toString('base64url');
+const remoteAad = (kind, n) => Buffer.from(`lpcv1|${REMOTE_HOUSE}|${REMOTE_DEVICE}|${kind}|${n}`);
+
+function remoteCreds(origin) {
+  return { u: origin, h: REMOTE_HOUSE, d: REMOTE_DEVICE, k: b64u(REMOTE_KEY) };
+}
+
+function openRelayRequest(message) {
+  if (message?.d !== REMOTE_DEVICE || !Number.isInteger(message.n) || message.n <= state.relayLastN) return null;
+  try {
+    const sealed = Buffer.from(message.c, 'base64url');
+    const decipher = createDecipheriv('aes-256-gcm', REMOTE_KEY, Buffer.from(message.iv, 'base64url'));
+    decipher.setAAD(remoteAad('q', message.n));
+    decipher.setAuthTag(sealed.subarray(sealed.length - 16));
+    const plain = Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - 16)), decipher.final()]);
+    state.relayLastN = message.n;
+    return JSON.parse(plain.toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function sealRelayReply(n, content) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', REMOTE_KEY, iv);
+  cipher.setAAD(remoteAad('r', n));
+  const sealed = Buffer.concat([cipher.update(JSON.stringify(content), 'utf8'), cipher.final(), cipher.getAuthTag()]);
+  return { iv: b64u(iv), c: b64u(sealed) };
+}
+
+/** Lo que hace la PC con un pedido ya descifrado: SOLO las cinco operaciones del contrato. */
+function runRemoteOp({ op, args }) {
+  if (op === 'search') return searchBody(args?.q, args?.type ?? 'all');
+  if (op === 'profiles') return [200, profilesBody()];
+  if (op === 'orders.list') return [200, ordersBody()];
+  if (op === 'orders.create') {
+    const reply = handleOrderPost('/api/orders', args ?? {});
+    if ((reply[0] === 201 || reply[0] === 202) && reply[1].order) reply[1].order.requestedBy = 'remoto';
+    return reply;
+  }
+  if (op === 'orders.cancel' && /^o\w+$/.test(String(args?.id))) return handleOrderPost(`/api/orders/${args.id}/cancel`, {});
+  return [403, { error: 'Eso no se puede hacer fuera de casa.', code: 'forbidden' }];
+}
+
+async function handleRelay(req, res, pathname) {
+  if (pathname === '/health') return send(res, 200, { ok: true, v: 1 });
+  if (pathname === '/__preview/remote.json') return send(res, 200, remoteCreds(`http://${HOST}:${PORT}`));
+  if (pathname === '/__preview/home') {
+    state.away = false;
+    return send(res, 200, { ok: true, message: 'El celular volvió a casa: la PC ya responde por la red.' });
+  }
+  if (pathname !== `/h/${REMOTE_HOUSE}/r` || req.method !== 'POST') return send(res, 404, { error: 'No existe' });
+  if (scenario === 'remote-off') return send(res, 503, { code: 'pc-offline' });
+  if (scenario === 'remote-down') return send(res, 500, {});
+  const message = await readBody(req);
+  const call = openRelayRequest(message);
+  if (!call) return send(res, 400, { code: 'bad' });
+  await new Promise((resolve) => setTimeout(resolve, 400)); // el viaje por internet
+  const [status, body] = runRemoteOp(call);
+  return send(res, 200, sealRelayReply(message.n, { status, body }));
+}
+
+function handleRemoteSettings(pathname, body, origin) {
+  const remote = state.remote;
+  if (pathname === '/api/remote/setup') {
+    const url = String(body.relayUrl ?? '');
+    if (!/^https:\/\/[a-z0-9.-]+\.[a-z]+$/.test(url) && !/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) return [400, { error: 'Esa dirección no sirve para el relevo.' }];
+    if (url.includes('caido')) return [502, { error: 'No se pudo conectar con el relevo. Revisá la dirección y que esté publicado.' }];
+    Object.assign(remote, { configured: true, enabled: true, relayUrl: url, connected: true });
+    return [200, { ok: true }];
+  }
+  if (pathname === '/api/remote/enable' || pathname === '/api/remote/disable') {
+    remote.enabled = pathname.endsWith('enable');
+    remote.connected = remote.enabled && remote.configured;
+    return [200, { ok: true }];
+  }
+  const remove = /^\/api\/remote\/devices\/([^/]+)\/remove$/.exec(pathname);
+  if (remove) {
+    remote.devices = remote.devices.filter((device) => device.id !== decodeURIComponent(remove[1]));
+    return [200, { ok: true }];
+  }
+  if (pathname === '/api/remote/my-phone') {
+    if (!remote.enabled) return [409, { error: 'Fuera de casa está apagado en la PC.' }];
+    if (!remote.devices.some((device) => device.id === REMOTE_DEVICE)) remote.devices.push({ id: REMOTE_DEVICE, name: 'Celular de ejemplo', createdAt: minutesAgo(1), lastSeenAt: null });
+    return [200, remoteCreds(origin)];
+  }
+  return [404, { error: 'No existe' }];
 }
 
 // --- Fuentes (simulado) ---
@@ -353,6 +455,16 @@ function reset(name) {
     adminConfigured: true,
     purposeStops: new Set(),
     care: scenario === 'ok' || scenario === 'care' ? freshCare() : null,
+    away: scenario.startsWith('remote'),
+    relayLastN: 0,
+    remote: {
+      enabled: scenario.startsWith('remote'),
+      configured: scenario.startsWith('remote'),
+      relayUrl: scenario.startsWith('remote') ? 'https://lp-cine-vault-remoto.ejemplo.workers.dev' : '',
+      connected: scenario === 'remote',
+      lastError: scenario.startsWith('remote') && scenario !== 'remote' ? 'No se pudo conectar (simulado).' : null,
+      devices: scenario.startsWith('remote') ? [{ id: REMOTE_DEVICE, name: 'Celular de ejemplo', createdAt: daysAgo(2), lastSeenAt: minutesAgo(25) }] : [],
+    },
   };
   if (scenario === 'care') {
     for (const id of ['radarr', 'sonarr']) {
@@ -488,7 +600,8 @@ function setPart(id, on) {
 async function handleApi(req, res, pathname) {
   const post = req.method === 'POST';
   const body = post ? await readBody(req) : {};
-  if (scenario === 'down') return send(res, 503, { error: 'El servicio no responde' });
+  if (scenario === 'down' || state.away) return send(res, 503, { error: 'El servicio no responde' });
+  if (pathname.startsWith('/api/remote/')) return send(res, ...handleRemoteSettings(pathname, body, `http://${req.headers.host ?? `${HOST}:${PORT}`}`));
   if (!post) {
     if (pathname === '/api/status') return send(res, 200, statusBody());
     if (pathname === '/api/bot') return send(res, 200, botBody());
@@ -498,7 +611,8 @@ async function handleApi(req, res, pathname) {
     if (pathname === '/api/server-info') return send(res, 200, SERVER_INFO);
     if (pathname === '/api/care') return state.care ? send(res, 200, careBody()) : send(res, 404, { error: 'No existe' });
     if (pathname === '/api/orders') return send(res, 200, ordersBody());
-    if (pathname === '/api/order-profiles') return send(res, 200, { movie: { profiles: PROFILE_LIST, default: '1080-latino' }, tv: { profiles: PROFILE_LIST, default: '1080-latino' }, warnings: [] });
+    if (pathname === '/api/order-profiles') return send(res, 200, profilesBody());
+    if (pathname === '/api/remote') return send(res, 200, state.remote);
     if (pathname === '/api/search') {
       const params = new URL(req.url, 'http://preview').searchParams;
       return send(res, ...searchBody(params.get('q'), params.get('type') ?? 'all'));
@@ -630,6 +744,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(204, corsHeaders(req));
       return res.end();
     }
+    if (url.pathname === '/health' || url.pathname === '/__preview/home' || url.pathname === '/__preview/remote.json' || /^\/h\/[A-Za-z0-9_-]{22}\/r$/.test(url.pathname)) return await handleRelay(req, res, url.pathname);
     if (url.pathname.startsWith('/__preview/')) return await handleFakeEngine(req, res, url.pathname);
     if (url.pathname.startsWith('/setup/') && (await serveSetupPage(res, url.pathname))) return;
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url.pathname);

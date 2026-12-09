@@ -911,6 +911,8 @@ function orderSearchProblem(body, status) {
     const all = [...new Set(names)].join(' y ');
     return { kind: 'down', text: `${all} ${names.length > 1 ? 'no responden' : 'no responde'}. Sin eso no se puede buscar.`, canStart: down };
   }
+  // Fuera de casa (remote.js): el mensaje ya dice qué pasó (PC apagada, tiempo agotado, relevo caído).
+  if (body?.remote && body.error) return { kind: 'error', text: body.error, canStart: [] };
   if (status === 429 || status >= 500 || !status) return { kind: 'error', text: 'No se pudo buscar ahora. Probá de nuevo en un momento.', canStart: [] };
   return { kind: 'error', text: body?.error ?? 'No se pudo buscar.', canStart: [] };
 }
@@ -949,13 +951,13 @@ function resultAfterOrder(result, requestedSeasons) {
 
 // --- Pedidos unificado: las filas salen del listado del servicio (GET /api/orders), que ya junta todo sin duplicados. ---
 
-const ORDER_ORIGIN_TEXT = { app: 'desde la app', celular: 'desde el celular', telegram: 'por Telegram', seerr: 'por Seerr' };
+const ORDER_ORIGIN_TEXT = { app: 'pedida desde la app', celular: 'pedida desde el celular', telegram: 'pedida por Telegram', seerr: 'pedida por Seerr', remoto: 'Pedido desde afuera' };
 
 function unifiedRow(item, { canDelete, canCancelLocal, canOptions, now, isMobile = false }) {
   const seasons = item.seasons?.length ? ` · ${item.seasons.length === 1 ? 'temporada' : 'temporadas'} ${item.seasons.join(', ')}` : '';
   const origin = ORDER_ORIGIN_TEXT[item.requestedBy];
   const when = item.group === 'ready' ? (item.arrivedAt ? `llegó ${agoDays(item.arrivedAt, now) || arrivalDate(item.arrivedAt, now)}` : '') : agoDays(item.createdAt, now);
-  const meta = [`${kindLabel(item.kind)}${item.kind === 'tv' && item.seasons?.length ? seasons : ''}`, item.profile ?? item.quality, origin ? `pedida ${origin}` : null, when].filter(Boolean).join(' · ');
+  const meta = [`${kindLabel(item.kind)}${item.kind === 'tv' && item.seasons?.length ? seasons : ''}`, item.profile ?? item.quality, origin ?? null, when].filter(Boolean).join(' · ');
   const actions = [];
   if (item.group === 'bad') {
     if ((canOptions || item.importItem) && (item.searchRef || item.canChangeProfile || item.reorderRef || item.importItem || item.localId || item.cancelId)) actions.push({ type: 'options', label: isMobile ? 'Opciones' : 'Ver opciones', item });
@@ -982,10 +984,11 @@ function unifiedRow(item, { canDelete, canCancelLocal, canOptions, now, isMobile
 }
 
 /** Todas las filas de Pedidos con el listado del servicio. Sin él (servicio viejo), se arma como antes. */
-function buildUnifiedRows({ orders, features = null, isMobile = false, now = Date.now() } = {}) {
-  const canDelete = functionOn(features, 'deleteRequests');
+function buildUnifiedRows({ orders, features = null, isMobile = false, remote = false, now = Date.now() } = {}) {
+  // Fuera de casa solo se puede cancelar lo que espera (sin contraseña): nada de borrar, importar ni cambiar el perfil.
+  const canDelete = !remote && functionOn(features, 'deleteRequests');
   const canCancelLocal = functionOn(features, 'order');
-  const canOptions = functionOn(features, 'order') || functionOn(features, 'deleteRequests') || (!isMobile && functionOn(features, 'manualImport'));
+  const canOptions = !remote && (functionOn(features, 'order') || functionOn(features, 'deleteRequests') || (!isMobile && functionOn(features, 'manualImport')));
   return (orders?.items ?? []).map((item) => unifiedRow(item, { canDelete, canCancelLocal, canOptions, now, isMobile }));
 }
 

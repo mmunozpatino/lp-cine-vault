@@ -87,7 +87,7 @@ function buildOrders() {
     h('div', { class: 'head-actions' }, pauseResult, pauseButton),
   );
   const note = h('p', { class: 'muted small-text', text: 'Borrar pide la contraseña de administrador y solo borra lo que llegó por un pedido. Lo que ya estaba en tu biblioteca no se toca.' });
-  ordersNodes = { tabNodes, notices, list, empty, pauseButton, pauseResult, panel };
+  ordersNodes = { tabNodes, notices, list, empty, pauseButton, pauseResult, panel, note };
   const root = h('div', { class: 'view-inner' }, head, tabs, notices, panel, note);
   return root;
 }
@@ -109,7 +109,7 @@ function updateOrders() {
   setAttr(n.panel, 'aria-labelledby', `orders-tab-${ordersTab}`);
   const rows = filterOrders(app.rows, ordersTab);
   syncList(n.list, rows, (row) => row.key, createOrderRow, updateOrderRow);
-  setHidden(n.empty, rows.length > 0 || !app.status);
+  setHidden(n.empty, rows.length > 0 || !(app.status || (remoteMode && app.orders)));
 
   const problems = [];
   for (const error of app.status?.downloads?.errors ?? []) problems.push(`No se pudo leer la cola de ${error.name}: ${error.message}`);
@@ -117,7 +117,8 @@ function updateOrders() {
   if (app.status?.downloads?.truncated) problems.push('Hay más descargas de las que entran en esta lista.');
   syncList(n.notices, problems.map((text, index) => ({ text, index })), (item) => item.index, () => h('p', { class: 'notice' }), (node, item) => setText(node, item.text));
 
-  const canPause = canDo('pauseDownloads') && programOn('qbittorrent');
+  setHidden(n.note, remoteMode); // lo de borrar no corre fuera de casa
+  const canPause = !remoteMode && canDo('pauseDownloads') && programOn('qbittorrent');
   setHidden(n.pauseButton, !canPause);
   const paused = Boolean(app.status?.paused);
   setText(n.pauseButton.querySelector('.btn-label'), app.downloadsBusy ? 'Un momento…' : paused ? 'Reanudar descargas' : 'Pausar descargas');

@@ -5,6 +5,7 @@ const REFRESH_MS = 15000;
 const LIBRARY_MS = 60000;
 const UPDATE_FIRST_MS = 5000;
 const FAILS_BEFORE_SEARCH = 2;
+const REMOTE_VIEWS = 'pedir pedidos ajustes'.split(' '); // lo único que hay fuera de casa
 
 const VIEW_TITLES = { inicio: 'Inicio', pedir: 'Pedir', pedidos: 'Pedidos', fuentes: 'Fuentes', ajustes: 'Ajustes', avanzados: 'Ajustes avanzados' };
 const NAV_ITEMS = [
@@ -37,9 +38,17 @@ function buildShell() {
   const botLine = h('div', { class: 'side-bot', role: 'status' }, botDot, botText);
   const versionLine = h('div', { class: 'side-version' });
   const side = h('aside', { class: 'sidebar' }, h('div', { class: 'side-brand' }, reelLogo(34), h('strong', { text: 'LP Cine Vault' })), nav, h('div', { class: 'side-foot' }, botLine, versionLine));
-  const main = h('main', { id: 'main', class: 'main' });
+  const remoteText = h('span', { class: 'remote-bar-text' });
+  const remoteHome = button('Estoy en casa', async () => {
+    remoteHome.disabled = true;
+    const found = await remoteLookForHome();
+    remoteHome.disabled = false;
+    if (!found) notify('No encontré la PC en esta red.', 'bad');
+  }, 'small');
+  const remoteBar = h('div', { class: 'remote-bar', role: 'status', hidden: true }, h('strong', { text: 'Fuera de casa' }), remoteText, remoteHome);
+  const main = h('main', { id: 'main', class: 'main' }, remoteBar);
   $('shell').replaceChildren(side, main);
-  shellNodes = { links, main, botDot, botText, botLine, versionLine };
+  shellNodes = { links, main, botDot, botText, botLine, versionLine, remoteBar, remoteText };
   loadBuildInfo().then((info) => setText(versionLine, info?.version ? `Versión ${info.version}` : 'Versión de desarrollo'));
 }
 
@@ -59,7 +68,11 @@ function updateShell() {
   const bot = partById('bot');
   setHidden(shellNodes.botLine, !bot || isMobile);
   setHidden(shellNodes.links.get('pedir'), Boolean(app.status) && !canDo('order'));
-  setHidden(shellNodes.links.get('fuentes'), Boolean(app.status) && !canDo('sources'));
+  setHidden(shellNodes.links.get('fuentes'), remoteMode || (Boolean(app.status) && !canDo('sources')));
+  setHidden(shellNodes.links.get('inicio'), remoteMode);
+  setHidden(shellNodes.remoteBar, !remoteMode);
+  shellNodes.remoteBar.classList.toggle('bad', Boolean(remoteProblem));
+  setText(shellNodes.remoteText, remoteProblem?.message ?? 'Estás usando la PC de casa por internet. Se puede pedir y ver los pedidos.');
   if (bot) {
     const level = bot.state === 'ok' ? 'ok' : bot.state === 'warning' ? 'warn' : bot.state === 'error' ? 'bad' : 'off';
     shellNodes.botDot.className = `dot lvl-${level}`;
@@ -69,7 +82,8 @@ function updateShell() {
 
 function renderAll() {
   if (!shellNodes) return;
-  app.rows = app.orders ? buildUnifiedRows({ orders: app.orders, features: currentFeatures(), isMobile }) : buildOrderRows({ status: app.status, library: app.library, features: currentFeatures(), isMobile });
+  if (remoteMode) app.rows = buildUnifiedRows({ orders: app.orders, isMobile, remote: true });
+  else app.rows = app.orders ? buildUnifiedRows({ orders: app.orders, features: currentFeatures(), isMobile }) : buildOrderRows({ status: app.status, library: app.library, features: currentFeatures(), isMobile });
   updateShell();
   screenFor(app.view).update();
 }
@@ -78,8 +92,8 @@ function renderAll() {
 
 function parseHash() {
   const [view, sub] = location.hash.replace(/^#/, '').split('/');
-  const known = Object.keys(VIEW_TITLES).filter((id) => !(isMobile && id === 'avanzados') && !(id === 'pedir' && app.status && !canDo('order')) && !(id === 'fuentes' && app.status && !canDo('sources')));
-  return { view: known.includes(view) ? view : 'inicio', sub: sub || null };
+  const known = Object.keys(VIEW_TITLES).filter((id) => !(remoteMode && !REMOTE_VIEWS.includes(id)) && !(isMobile && id === 'avanzados') && !(id === 'pedir' && app.status && !canDo('order')) && !(id === 'fuentes' && app.status && !canDo('sources')));
+  return { view: known.includes(view) ? view : remoteMode ? 'pedir' : 'inicio', sub: sub || null };
 }
 
 function goTo(view, sub = null) {
@@ -105,6 +119,7 @@ function applyRoute(moveFocus) {
   renderAll();
   if (view === 'ajustes' && app.status) loadSettingsData().then(() => app.view === 'ajustes' && renderAll());
   if (view === 'fuentes' && app.status) enterSources();
+  if (view === 'pedidos' && remoteMode) refresh({ force: true }); // fuera de casa los pedidos solo se leen al entrar acá
   if (moveFocus) {
     const heading = screen.section.querySelector('h1');
     if (heading) {
@@ -128,6 +143,7 @@ function refresh({ force = false } = {}) {
 }
 
 async function doRefresh() {
+  if (remoteMode) return refreshRemote();
   let status;
   try {
     status = await fetchStatus();
@@ -141,6 +157,19 @@ async function doRefresh() {
     failures += 1;
     app.reachable = false;
     renderAll();
+    // Con el relevo activado, no encontrar la PC en la red no es un callejón sin salida: se sigue fuera de casa.
+    if (remoteCredsReady() && failures >= (isPreview ? 1 : FAILS_BEFORE_SEARCH)) {
+      failures = 0;
+      if (!isPreview) {
+        setSplash('Buscando la PC…');
+        if (await findPc()) {
+          hideSplash();
+          return;
+        }
+      }
+      enterRemoteMode();
+      return;
+    }
     if (isMobile && !isPreview && failures >= FAILS_BEFORE_SEARCH) {
       failures = 0;
       setSplash('Buscando la PC…');

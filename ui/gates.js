@@ -173,12 +173,14 @@ async function startMobile() {
     if (gate === 'pairing') return showPairing();
     if (gate === 'login') return showLogin();
     if (gate === 'search') return showSearch();
+    await seedPreviewRemote();
     return enterPanel();
   }
   if (await handlePairLink()) return undefined;
   if (!mobile.deviceId) return showPairing();
   setSplash('Buscando la PC…');
   if (await findPc()) enterPanel();
+  else if (remoteCredsReady()) enterRemoteMode();
   else showSearch();
   return undefined;
 }

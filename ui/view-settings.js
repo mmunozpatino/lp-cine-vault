@@ -8,6 +8,7 @@ const SETTINGS_CARDS = [
   ['telegram', 'Telegram'],
   ['subtitulos', 'Subtítulos'],
   ['autocuidado', 'Autocuidado'],
+  ['fuera', 'Fuera de casa'],
   ['acceso', isMobile ? 'Contraseña y acceso' : 'Celular y acceso'],
 ];
 
@@ -545,6 +546,163 @@ async function removeDevice(device) {
   }
 }
 
+// --- Fuera de casa ---
+// PC: pegar la dirección del relevo, probar y guardar, prender o apagar, y ver o quitar los celulares activados. Celular: activar o
+// dejar de usar el relevo en este aparato. Lo que se manda por el relevo está explicado en remote.js y en el contrato.
+
+let remoteBusy = false;
+
+function buildRemoteCard() {
+  const intro = h('p', {
+    class: 'muted',
+    text: isMobile
+      ? 'Pedí y mirá tus pedidos aunque no estés en tu wifi. Viaja cifrado por internet hasta la PC de tu casa.'
+      : 'Te deja pedir y ver tus pedidos desde el celular sin estar en casa. Los mensajes pasan por un relevo gratuito de Cloudflare, pero viajan cifrados: ni el relevo puede leer qué pedís. No se abre ningún puerto en tu router.',
+  });
+  const state = h('span', { class: 'chip' });
+  const stateRow = h('div', { class: 'toggle-row' }, h('span', { class: 'toggle-text' }, h('strong', { text: isMobile ? 'La PC de casa' : 'Estado' })), state);
+  const note = h('p', { class: 'muted small-text' });
+  const error = h('p', { class: 'form-error', role: 'alert' });
+  const refs = { state, note, error };
+  const node = h('section', { class: 'card settings-card', id: 'card-fuera' }, h('h2', { text: 'Fuera de casa' }), intro, stateRow, note);
+  node.refs = refs;
+  if (isMobile) {
+    const mobileText = h('p', { class: 'muted' });
+    const reason = h('p', { class: 'muted small-text' });
+    const action = button('Usar fuera de casa', () => toggleRemoteOnPhone(action, error), 'primary');
+    Object.assign(refs, { mobileText, reason, action });
+    node.append(mobileText, h('div', { class: 'row' }, action), reason, error, h('p', { class: 'muted small-text', text: 'Fuera de casa solo se puede pedir y ver los pedidos. Todo lo demás (Inicio, Fuentes, claves, borrar) queda para cuando estés en casa.' }));
+    return node;
+  }
+  const relay = field('Dirección del relevo', 'text', '', 'La pasa quien publicó el relevo. Empieza con https:// y termina en .workers.dev (o es un dominio propio).');
+  relay.input.placeholder = 'https://lp-cine-vault-remoto.ejemplo.workers.dev';
+  relay.input.inputMode = 'url';
+  relay.input.addEventListener('input', () => {
+    refs.dirty = true;
+  });
+  const save = button('Probar y guardar', () => saveRemoteRelay(save, relay.input, error), 'primary');
+  const power = button('Apagar', () => toggleRemotePower(power, error));
+  const devices = h('div', { class: 'device-list' });
+  const noDevices = h('p', { class: 'muted small-text', text: 'Todavía no hay celulares activados. En el celular, estando en casa: Ajustes → Fuera de casa → "Usar fuera de casa".' });
+  const publish = h(
+    'details',
+    { class: 'howto' },
+    h('summary', { text: 'Cómo publicar tu propio relevo' }),
+    h('p', { class: 'muted small-text', text: 'Solo hace falta si nadie te pasó una dirección. Se hace una sola vez y es gratis.' }),
+    h('ol', { class: 'steps' }, REMOTE_PUBLISH_STEPS.map((step) => h('li', { text: step }))),
+    h('div', { class: 'row' }, ...REMOTE_PUBLISH_COMMANDS.map((command) => button(`Copiar: ${command}`, (event) => copyText(event.currentTarget, command, 'Comando copiado'))), button('Abrir la carpeta remote', () => openInBrowser(REMOTE_REPO_URL))),
+  );
+  Object.assign(refs, { relay, save, power, devices, noDevices, dirty: false });
+  node.append(relay.node, h('div', { class: 'row' }, save, power), error, h('span', { class: 'group-label', text: 'Celulares activados' }), devices, noDevices, publish);
+  return node;
+}
+
+/** Vuelve a leer lo que dice la PC (después de guardar, prender o quitar). */
+async function reloadRemoteInfo() {
+  if (remoteMode) return;
+  app.remote = (await fetchOptional('/api/remote', 15000)) ?? app.remote ?? { unavailable: true };
+  if (app.view === 'ajustes') renderAll();
+}
+
+async function saveRemoteRelay(trigger, input, error) {
+  await runForm(trigger, error, async () => {
+    const parsed = parseRelayUrl(input.value, { allowLoopback: isPreview });
+    if (parsed.error) throw new Error(parsed.error);
+    await apiOk('/api/remote/setup', { method: 'POST', body: { relayUrl: parsed.url }, timeoutMs: 40000 });
+    input.value = parsed.url;
+    settingsNodes.cards.fuera.refs.dirty = false;
+    notify('Listo: Fuera de casa quedó prendido.', 'ok');
+    await reloadRemoteInfo();
+  }, 'Probando…');
+  renderAll(); // runForm devuelve el texto del botón al de antes: se vuelve a dibujar con el de ahora
+}
+
+async function toggleRemotePower(trigger, error) {
+  await runForm(trigger, error, async () => {
+    await apiOk(app.remote?.enabled ? '/api/remote/disable' : '/api/remote/enable', { method: 'POST', body: {}, timeoutMs: 30000 });
+    await reloadRemoteInfo();
+  }, 'Un momento…');
+  renderAll();
+}
+
+async function removeRemoteDevice(device) {
+  const sure = await confirmDialog({ title: 'Quitar celular', text: `¿Quitar a ${device.name} de Fuera de casa? Va a dejar de poder pedir por internet hasta que lo vuelvas a activar estando en casa.`, confirmLabel: 'Quitar', danger: true });
+  if (!sure) return;
+  try {
+    await apiOk(`/api/remote/devices/${encodeURIComponent(device.key)}/remove`, { method: 'POST', body: {} });
+    await reloadRemoteInfo();
+  } catch (error) {
+    notify(error.message || 'No se pudo quitar', 'bad');
+  }
+}
+
+function createRemoteDevice() {
+  const name = h('span', { class: 'device-name' });
+  const seen = h('span', { class: 'muted small-text' });
+  const remove = h('button', { type: 'button', class: 'btn small danger-outline' }, h('span', { class: 'btn-label', text: 'Quitar' }));
+  const node = h('div', { class: 'device' }, h('span', { class: 'device-text' }, name, seen), remove);
+  node.refs = { name, seen, remove };
+  return node;
+}
+
+/** Celular: activa este aparato (pide las credenciales a la PC, en casa y con sesión) o las borra. */
+async function toggleRemoteOnPhone(trigger, error) {
+  if (remoteCredsReady()) {
+    const sure = await confirmDialog({ title: 'Dejar de usar fuera de casa', text: 'Este celular va a dejar de poder pedir por internet. Podés volver a activarlo estando en casa. En la PC, la lista de celulares activados sigue hasta que lo quites ahí.', confirmLabel: 'Dejar de usar' });
+    if (!sure) return;
+    deactivateRemote();
+    notify('Fuera de casa quedó desactivado en este celular.', 'ok');
+    renderAll();
+    return;
+  }
+  await runForm(trigger, error, async () => {
+    const { status, json } = await apiJson('/api/remote/my-phone', { method: 'POST', body: {}, timeoutMs: 30000 });
+    if (status < 200 || status >= 300) throw new Error(json.error ?? json.message ?? 'La PC no pudo activar este celular.');
+    activateRemote(json);
+    notify('Listo: este celular ya puede pedir fuera de casa.', 'ok');
+  }, 'Activando…');
+  renderAll();
+}
+
+function updateRemoteCard(card) {
+  const r = card.refs;
+  const view = remoteStatusView(app.remote ?? (remoteMode ? { enabled: true, connected: !remoteProblem } : null));
+  if (isMobile) {
+    const info = remoteMode ? null : app.remote;
+    const mobileView = remoteMobileView(info, remoteCredsReady(), { away: remoteMode });
+    setHidden(r.state.parentElement, remoteMode || !app.remote);
+    setText(r.state, view.chip);
+    r.state.className = `chip ${view.level}`;
+    setText(r.note, remoteMode ? '' : app.remote?.enabled ? '' : view.note);
+    setHidden(r.note, remoteMode || !r.note.textContent);
+    setText(r.mobileText, mobileView.text);
+    setText(r.action.querySelector('.btn-label'), mobileView.action === 'stop' ? 'Dejar de usar fuera de casa' : 'Usar fuera de casa');
+    r.action.className = `btn ${mobileView.action === 'stop' ? 'danger-outline' : 'primary'}`;
+    r.action.disabled = !mobileView.canUse;
+    setText(r.reason, mobileView.reason);
+    setHidden(r.reason, !mobileView.reason);
+    return;
+  }
+  setText(r.state, view.chip);
+  r.state.className = `chip ${view.level}`;
+  setText(r.note, view.note);
+  setHidden(r.note, !view.note);
+  if (!r.dirty && document.activeElement !== r.relay.input) r.relay.input.value = app.remote?.relayUrl ?? '';
+  const known = Boolean(app.remote) && !app.remote.unavailable;
+  setHidden(r.relay.node, !known);
+  setHidden(r.save, !known);
+  setHidden(r.power, !known || !view.configured);
+  setText(r.power.querySelector('.btn-label'), app.remote?.enabled ? 'Apagar' : 'Prender');
+  const rows = (app.remote?.devices ?? []).map((device) => remoteDeviceRow(device));
+  syncList(r.devices, rows, (row) => row.key, createRemoteDevice, (node, row) => {
+    setText(node.refs.name, row.name);
+    setText(node.refs.seen, row.seen);
+    node.refs.remove.setAttribute('aria-label', `Quitar ${row.name}`);
+    node.refs.remove.onclick = () => removeRemoteDevice(row);
+  });
+  setHidden(r.noDevices, rows.length > 0 || !known || !view.configured);
+}
+
 // --- Versión ---
 
 function buildVersionCard() {
@@ -641,6 +799,7 @@ function buildSettings() {
     telegram: buildTelegramCard(),
     subtitulos: buildSubtitlesCard(),
     autocuidado: buildCareCard(),
+    fuera: buildRemoteCard(),
     acceso: buildAccessCard(),
   };
   const version = buildVersionCard();
@@ -675,19 +834,21 @@ function menuNotes() {
     telegram: bot.text,
     subtitulos: info?.subtitles?.length ? 'Activados' : 'Subtítulos en español',
     autocuidado: app.care?.enabled ? 'Prendido' : 'Apagado',
+    fuera: remoteCredsReady() ? 'Activado en este celular' : app.remote?.enabled ? 'Se puede activar' : 'Apagado en la PC',
     acceso: isPreview || !pcHost ? 'Vincular y contraseña' : isTailscaleHost(pcHost) ? 'Por Tailscale' : 'Solo en tu wifi',
   };
 }
 
 function updateSettings() {
   const n = settingsNodes;
-  const sub = isMobile ? app.sub : null;
+  const sub = remoteMode ? 'fuera' : isMobile ? app.sub : null; // fuera de casa, Ajustes es solo esta tarjeta y la versión
   const inSub = Boolean(sub && n.cards[sub]);
   updateQualityCard(n.cards.calidad);
   updateFoldersCard(n.cards.carpetas);
   updateTelegramCard(n.cards.telegram);
   updateSubtitlesCard(n.cards.subtitulos);
   updateCareCard(n.cards.autocuidado);
+  updateRemoteCard(n.cards.fuera);
   updateAccessCard(n.cards.acceso);
   updateVersionCard(n.version);
   if (isMobile) {
@@ -696,7 +857,8 @@ function updateSettings() {
     setHidden(n.head, inSub);
     setText(n.subTitle, inSub ? (SETTINGS_CARDS.find(([id]) => id === sub)?.[1] ?? '') : '');
     for (const [id, card] of Object.entries(n.cards)) setHidden(card, !(inSub && sub === id) || (id === 'autocuidado' && !app.care));
-    setHidden(n.version, inSub);
+    setHidden(n.version, inSub && !remoteMode);
+    setHidden(n.back, remoteMode);
     const notes = menuNotes();
     for (const [id, { note }] of n.menuRows) setText(note, notes[id] ?? '');
     setHidden(n.menuRows.get('autocuidado').row, !app.care);
@@ -726,6 +888,7 @@ async function loadSettingsData({ force = false } = {}) {
       }),
     );
   }
+  if (!remoteMode) tasks.push(reloadRemoteInfo());
   if (!isMobile && (force || !devicesData || Date.now() - devicesAt > 30000)) tasks.push(loadDevices());
   await Promise.all(tasks);
 }

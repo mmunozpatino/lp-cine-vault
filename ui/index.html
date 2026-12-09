@@ -4,11 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <!-- Sin código ni estilos dentro de la página: todo viene de archivos propios. connect-src admite cualquier http: porque la
-         dirección de la PC cambia con su IP; 'self' es para build-info.json y changelog.json, que viajan con la app (en Windows,
+         dirección de la PC cambia con su IP, y https: porque la dirección del relevo de "Fuera de casa" la elige cada persona (un
+         workers.dev propio o su dominio) y no se puede fijar acá. Con https: solo se abre el cifrado de punta a punta de remote.js,
+         que antes valida la dirección (https, sin IP, sin puerto ni ruta); la página no tiene innerHTML ni scripts de afuera, así que no
+         hay por dónde mandar datos a otro lado. 'self' es para build-info.json y changelog.json, que viajan con la app (en Windows,
          app://, que http: no cubre). De afuera solo se cargan las miniaturas de TMDB y de TVDB; sin ellas se dibuja un marcador. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' http:; img-src 'self' https://image.tmdb.org https://artworks.thetvdb.com data:; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' http: https:; img-src 'self' https://image.tmdb.org https://artworks.thetvdb.com data:; base-uri 'none'; form-action 'none'"
     />
     <meta name="color-scheme" content="dark" />
     <title>LP Cine Vault</title>
@@ -29,7 +32,9 @@
     <script src="protocol.js"></script>
     <script src="qr.js"></script>
     <script src="logic.js"></script>
+    <script src="remote-logic.js"></script>
     <script src="conn.js"></script>
+    <script src="remote.js"></script>
     <script src="state.js"></script>
     <script src="actions.js"></script>
     <script src="gates.js"></script>

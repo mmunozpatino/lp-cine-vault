@@ -9,6 +9,7 @@ const app = {
   service: null, // GET /api/service
   care: null, // GET /api/care (autocuidado); null si el servicio es viejo (404) o falló
   library: null, // GET /api/library (lo que llegó)
+  remote: null, // GET /api/remote (Fuera de casa); { unavailable: true } si el servicio es viejo o falló
   orders: null, // GET /api/orders: todo lo pedido en un listado sin duplicados (null si el servicio no lo tiene)
   libraryAt: 0,
   serverInfo: null, // GET /api/server-info (lo que usa el servidor)
@@ -29,8 +30,9 @@ const app = {
 const ACTION_RESULT_MS = 60000;
 
 const currentFeatures = () => app.status?.features ?? null;
-const canDo = (id) => functionOn(currentFeatures(), id);
-const programOn = (id) => serverOn(currentFeatures(), id);
+// Fuera de casa (remote.js) solo se puede pedir: no hay estado de la PC, y lo demás no sale del celular.
+const canDo = (id) => (remoteMode ? id === 'order' : functionOn(currentFeatures(), id));
+const programOn = (id) => !remoteMode && serverOn(currentFeatures(), id);
 
 /** Los programas como los ve la interfaz (con el bot incluido en lugar del instalado, si está prendido). */
 const shownParts = () => effectiveParts(app.status?.parts, { bot: app.bot, service: app.service, features: currentFeatures() });

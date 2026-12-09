@@ -79,6 +79,9 @@ class BackendError extends Error {
 }
 
 function apiRequest(host, path, { method = 'GET', body, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+  // Fuera de casa (remote.js) no hay dirección de la PC: lo que se pide sin una pasa por el relevo, y solo si es una de las cinco
+  // operaciones del contrato. Las pruebas de red con una IP concreta (buscar la PC) siguen yendo por la red local.
+  if (remoteMode && !host) return remoteFetch(path, { method, body });
   const headers = {};
   if (body) headers['Content-Type'] = 'application/json';
   if (isMobile && mobile.token) headers.Authorization = 'Bearer ' + mobile.token;
@@ -124,7 +127,7 @@ async function fetchStatus() {
 
 /** Un dato extra del servicio. Si no se puede leer, null: la pantalla sigue con lo que tiene. */
 async function fetchOptional(path, timeoutMs = REQUEST_TIMEOUT_MS) {
-  if (!pcHost) return null;
+  if (!pcHost && !remoteMode) return null;
   try {
     const response = await apiRequest(pcHost, path, { timeoutMs });
     return response.ok ? await response.json() : null;
@@ -252,6 +255,7 @@ async function logout() {
 }
 
 function forgetPc() {
+  saveRemoteCreds(null); // sin emparejamiento no hay con quién hablar por el relevo
   mobile = { deviceId: null, secret: null, token: null, lastIp: null, tailscaleIp: null, subnets: [], name: mobile.name };
   pcHost = null;
   saveMobile();
