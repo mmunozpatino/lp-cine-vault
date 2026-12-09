@@ -546,7 +546,7 @@ function homeProblems({ status, control = null, bot = null, service = null, feat
   const parts = effectiveParts(status?.parts, { bot, service, features });
   const onPurpose = new Set(control?.stoppedIds ?? []);
   const nameOf = (id) => PART_INFO[id]?.name ?? id;
-  const covered = new Set((care?.programs ?? []).map((program) => program.id));
+  const covered = new Set((care?.programs ?? []).filter((program) => program.state !== 'unknown').map((program) => program.id));
   for (const part of parts) {
     if (part.state === 'down' || part.id === 'tailscale') continue;
     if ((part.issues ?? []).some((issue) => issue.fix === 'downloadFolder') && DOWNLOAD_FOLDER_TEXT[part.id]) {

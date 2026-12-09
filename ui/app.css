@@ -121,7 +121,7 @@ img { max-width: 100%; }
 .led-down { background: var(--red); box-shadow: 0 0 10px rgba(255, 77, 90, 0.65); }
 .led-wait { background: var(--blue); }
 .led-stopped { background: var(--grey); }
-.led-text { font-weight: 560; }
+.led-text { font-weight: 560; flex: 0 1 auto; max-width: calc(100% - 22px); }
 .bar { height: 6px; border-radius: 4px; background: var(--track); overflow: hidden; }
 .fill { height: 100%; width: var(--pct, 0%); border-radius: 4px; background: var(--grey); transition: width 0.4s ease; }
 .fill.c-gold { background: var(--gold); }
