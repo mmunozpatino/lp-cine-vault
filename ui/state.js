@@ -7,6 +7,7 @@ const app = {
   control: null, // GET /api/control (solo PC)
   bot: null, // GET /api/bot (el bot incluido)
   service: null, // GET /api/service
+  care: null, // GET /api/care (autocuidado); null si el servicio es viejo (404) o falló
   library: null, // GET /api/library (lo que llegó)
   orders: null, // GET /api/orders: todo lo pedido en un listado sin duplicados (null si el servicio no lo tiene)
   libraryAt: 0,

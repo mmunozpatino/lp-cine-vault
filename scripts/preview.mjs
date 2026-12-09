@@ -1,6 +1,6 @@
 // Vista previa de desarrollo de la interfaz: `npm run preview`. Sirve la carpeta ui/ y un servicio SIMULADO con datos inventados,
 // solo en 127.0.0.1 (puerto 8899). No toca ningún programa, ninguna carpeta del usuario ni internet; frenar o prender solo cambia
-// datos en memoria. Se abre con http://127.0.0.1:8899/?scenario=ok|problem|down|stopped|firstrun|searchdown|sourcesdown|nosources y, para ver la versión del
+// datos en memoria. Se abre con http://127.0.0.1:8899/?scenario=ok|problem|down|stopped|firstrun|searchdown|sourcesdown|nosources|care y, para ver la versión del
 // celular, con &mobile=1. Abrir el index con ?scenario reinicia el escenario. No viaja en la app (la carpeta scripts/ queda fuera).
 
 import { createServer } from 'node:http';
@@ -14,7 +14,8 @@ const UI_DIR = fileURLToPath(new URL('../ui/', import.meta.url));
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PREVIEW_PORT ?? 8899);
 const DEMO_PASSWORD = 'demo1234';
-const SCENARIOS = ['ok', 'problem', 'down', 'stopped', 'firstrun', 'searchdown', 'sourcesdown', 'nosources'];
+const SCENARIOS = ['ok', 'problem', 'down', 'stopped', 'firstrun', 'searchdown', 'sourcesdown', 'nosources', 'care'];
+const CARE_IDS = ['jellyfin', 'radarr', 'sonarr', 'prowlarr', 'qbittorrent', 'bazarr'];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
@@ -275,6 +276,65 @@ async function handleSourcePost(pathname, body) {
   return [200, { ok: true, id: source.id, message: 'Listo.' }];
 }
 
+// --- Autocuidado (simulado) ---
+// Solo los escenarios `ok` y `care` lo tienen; en los demás /api/care da 404, como un servicio viejo.
+// `care`: Radarr levantándose, Sonarr que no arranca (gave-up), la carpeta de series que falta y un problema de configuración.
+function freshCare() {
+  const base = { enabled: true, default: true, canRepair: true, overrides: {}, folders: [{ role: 'movies', ok: true }, { role: 'series', ok: true }, { role: 'downloads', ok: true }], config: { state: 'ok', checkedAt: minutesAgo(50), problems: [] }, history: [
+    { at: minutesAgo(25), kind: 'restarted', id: 'bazarr', text: 'Bazarr se había cerrado y lo volví a prender.' },
+    { at: minutesAgo(60 * 20), kind: 'repaired', id: 'prowlarr', text: 'Prowlarr no estaba conectado con Sonarr y lo conecté.' },
+    { at: minutesAgo(60 * 24 * 3), kind: 'restarted', id: 'qbittorrent', text: 'qBittorrent se había cerrado y lo volví a prender.' },
+  ] };
+  if (scenario !== 'care') return base;
+  base.overrides = { radarr: { state: 'restarting', attempts: 1 }, sonarr: { state: 'gave-up', attempts: 4 } };
+  base.folders[1].ok = false;
+  base.config = { state: 'problem', checkedAt: minutesAgo(5), problems: [{ id: 'prowlarr', text: 'Prowlarr no está conectado con Radarr' }] };
+  return base;
+}
+
+function careBody() {
+  const care = state.care;
+  const programs = [];
+  if (care.enabled) {
+    for (const id of CARE_IDS) {
+      const part = state.parts.find((item) => item.id === id);
+      const name = part.name;
+      const stoppedOnPurpose = state.allStopped || state.purposeStops.has(id);
+      const over = care.overrides[id];
+      const current = part.state === 'down' ? (stoppedOnPurpose ? 'stopped' : (over?.state ?? 'down')) : 'ok';
+      programs.push({ id, name, state: current, since: part.state === 'down' ? minutesAgo(3) : null, attempts: over?.attempts ?? 0, nextAt: current === 'restarting' ? minutesAgo(-1) : null, reason: null });
+    }
+  }
+  return { enabled: care.enabled, default: care.default, canRepair: care.canRepair, programs, folders: care.enabled ? care.folders : [], config: care.enabled ? care.config : { state: 'off', checkedAt: null, problems: [] }, history: care.history.slice(0, 20) };
+}
+
+function careNote(entry) {
+  state.care.history.unshift({ at: new Date().toISOString(), ...entry });
+}
+
+function handleCarePost(pathname, body) {
+  if (!state.care) return [404, { error: 'No existe' }];
+  if (pathname === '/api/care/enabled') {
+    state.care.enabled = body.enabled === true;
+    return [200, careBody()];
+  }
+  if (pathname === '/api/care/fix') {
+    const target = body.target;
+    if (target === 'config') {
+      state.care.config = { state: 'ok', checkedAt: new Date().toISOString(), problems: [] };
+      careNote({ kind: 'repaired', id: 'prowlarr', text: 'Prowlarr no estaba conectado con Radarr y lo conecté.' });
+      return [200, { ok: true, message: 'Revisé la configuración y la dejé en orden.', care: careBody() }];
+    }
+    if (!CARE_IDS.includes(target)) return [400, { error: 'Ese programa no se puede cuidar.' }];
+    if (state.allStopped || state.purposeStops.has(target)) return [409, { error: 'Lo frenaste a propósito. Prendelo desde Ajustes avanzados si querés que ande.', code: 'stopped' }];
+    setPart(target, true);
+    delete state.care.overrides[target];
+    careNote({ kind: 'restarted', id: target, text: `${state.parts.find((item) => item.id === target).name} se había cerrado y lo volví a prender.` });
+    return [200, { ok: true, message: `${state.parts.find((item) => item.id === target).name} volvió a andar.`, care: careBody() }];
+  }
+  return [404, { error: 'No existe' }];
+}
+
 let scenario = 'ok';
 let state = null;
 
@@ -291,7 +351,16 @@ function reset(name) {
     sources: scenario === 'nosources' ? [] : freshSources(),
     downloads: DOWNLOADS.map((item) => ({ ...item })),
     adminConfigured: true,
+    purposeStops: new Set(),
+    care: scenario === 'ok' || scenario === 'care' ? freshCare() : null,
   };
+  if (scenario === 'care') {
+    for (const id of ['radarr', 'sonarr']) {
+      const part = state.parts.find((item) => item.id === id);
+      part.state = 'down';
+      part.startedAt = null;
+    }
+  }
   if (scenario === 'problem') {
     state.parts.find((part) => part.id === 'radarr').state = 'down';
     state.parts.find((part) => part.id === 'radarr').startedAt = null;
@@ -408,6 +477,9 @@ function setPart(id, on) {
   const part = state.parts.find((item) => item.id === id);
   if (!part) return false;
   part.state = on ? 'ok' : 'down';
+  if (on) state.purposeStops.delete(id);
+  else state.purposeStops.add(id);
+  if (on && state.care) delete state.care.overrides[id];
   part.startedAt = on ? minutesAgo(0) : null;
   if (id === 'bot') state.botEnabled = on;
   return true;
@@ -424,6 +496,7 @@ async function handleApi(req, res, pathname) {
     if (pathname === '/api/control') return send(res, 200, controlBody());
     if (pathname === '/api/library') return send(res, 200, LIBRARY);
     if (pathname === '/api/server-info') return send(res, 200, SERVER_INFO);
+    if (pathname === '/api/care') return state.care ? send(res, 200, careBody()) : send(res, 404, { error: 'No existe' });
     if (pathname === '/api/orders') return send(res, 200, ordersBody());
     if (pathname === '/api/order-profiles') return send(res, 200, { movie: { profiles: PROFILE_LIST, default: '1080-latino' }, tv: { profiles: PROFILE_LIST, default: '1080-latino' }, warnings: [] });
     if (pathname === '/api/search') {
@@ -438,6 +511,7 @@ async function handleApi(req, res, pathname) {
     if (pathname === '/api/jellyfin') return send(res, 200, { configured: true, quickConnect: true, users: [{ id: 'u1', name: 'Usuario de ejemplo' }], devices: [{ id: 'x1', name: 'Tele de ejemplo', app: 'Jellyfin', user: 'Usuario de ejemplo' }], playing: [], activity: [] });
     return send(res, 404, { error: 'No existe' });
   }
+  if (pathname.startsWith('/api/care/')) return send(res, ...handleCarePost(pathname, body));
   if (pathname === '/api/control/stop-all') {
     stopAll();
     return send(res, 200, { ok: true, results: [] });

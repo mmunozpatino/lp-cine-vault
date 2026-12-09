@@ -132,6 +132,15 @@ img { max-width: 100%; }
 .fill.c-violet { background: var(--purple); }
 .chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; background: var(--card-2); color: var(--muted); border: 1px solid var(--border-soft); }
 .chip.ok { color: var(--green); border-color: rgba(34, 217, 154, 0.4); }
+.problem-card { border-color: rgba(242, 201, 76, 0.3); }
+.problem-list { display: flex; flex-direction: column; }
+.problem { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border-soft); }
+.problem:first-child { border-top: 0; }
+.problem-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.problem-help { font-size: 13.5px; }
+.care-history { display: flex; flex-direction: column; gap: 6px; }
+.care-entry { display: flex; flex-direction: column; gap: 1px; }
+.care-switch { width: 22px; height: 22px; accent-color: var(--purple-btn); flex: none; }
 .chip.warn { color: var(--yellow); border-color: rgba(242, 201, 76, 0.4); }
 
 /* Pósters */

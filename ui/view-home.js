@@ -6,7 +6,8 @@ const HOME_RECENT_MAX = isMobile ? 3 : 4;
 
 let homeNodes = null;
 let homeFix = null;
-let homeFixBusy = false;
+let homeFixKey = null;
+const homeBusy = new Set(); // claves de los problemas que se están solucionando ahora
 
 function posterBox(className) {
   const box = h('div', { class: `poster ${className}`, 'aria-hidden': 'true' });
@@ -96,6 +97,34 @@ function updateDisk(node, disk) {
   setText(node.refs.free, disk.free);
 }
 
+/** Una fila de "Qué está pasando": el problema, una oración que lo explica y su "Solucionar" si hay algo para hacer. */
+function createProblem() {
+  const title = h('strong', { class: 'problem-title' });
+  const help = h('span', { class: 'problem-help muted' });
+  const fix = button('Solucionar', null, 'small');
+  fix.hidden = true;
+  const node = h('div', { class: 'problem', role: 'listitem' }, h('span', { class: 'problem-text' }, title, help), fix);
+  node.refs = { title, help, fix, problem: null };
+  fix.addEventListener('click', () => {
+    const { problem } = node.refs;
+    if (problem?.fix) runHomeFix(problem.fix, problem.key);
+  });
+  return node;
+}
+
+function updateProblem(node, problem) {
+  const { title, help, fix } = node.refs;
+  node.refs.problem = problem;
+  setText(title, problem.text);
+  setText(help, problem.help);
+  const available = Boolean(problem.fix) && fixAvailable(problem.fix);
+  const busy = homeBusy.has(problem.key);
+  setHidden(fix, !available);
+  fix.disabled = busy;
+  fix.setAttribute('aria-label', `Solucionar: ${problem.text}`);
+  setText(fix.querySelector('.btn-label'), busy ? 'Solucionando…' : 'Solucionar');
+}
+
 function buildHome() {
   const led = h('span', { class: 'led', 'aria-hidden': 'true' });
   const ledText = h('span', { class: 'led-text' });
@@ -106,7 +135,12 @@ function buildHome() {
   const recentGrid = h('div', { class: 'recent-grid' });
   const recentEmpty = h('p', { class: 'empty', text: 'Todavía no llegó nada nuevo.' });
 
+  const problemList = h('div', { class: 'problem-list', role: 'list' });
+  const problemCard = h('section', { class: 'card problem-card', 'aria-labelledby': 'home-problems-title', hidden: true }, h('h3', { id: 'home-problems-title', text: 'Qué está pasando' }), problemList);
+
   const nodes = {
+    problemCard,
+    problemList,
     led,
     ledText,
     fix,
@@ -121,6 +155,7 @@ function buildHome() {
     'div',
     { class: 'view-inner' },
     h('div', { class: 'page-head' }, h('div', { class: 'title-stack' }, h('h1', { text: 'Inicio' }), h('div', { class: 'status-row', role: 'status' }, led, ledText, fix))),
+    problemCard,
     h(
       'div',
       { class: 'home-grid' },
@@ -175,13 +210,18 @@ function buildHome() {
 
 function updateHome() {
   const n = homeNodes;
-  const verdict = homeStatus({ reachable: app.reachable, status: app.status, control: isMobile ? null : app.control, bot: app.bot, service: app.service, features: currentFeatures() });
+  const verdict = homeStatus({ reachable: app.reachable, status: app.status, control: isMobile ? null : app.control, bot: app.bot, service: app.service, features: currentFeatures(), care: app.care });
   n.led.className = `led led-${verdict.level}`;
   setText(n.ledText, verdict.text);
+  const problems = homeProblemList({ reachable: app.reachable, status: app.status, control: isMobile ? null : app.control, bot: app.bot, service: app.service, features: currentFeatures(), care: app.care });
   homeFix = verdict.fix && fixAvailable(verdict.fix) ? verdict.fix : null;
+  homeFixKey = verdict.fix?.kind === 'retry-server' ? 'server' : (problems[0]?.key ?? null);
+  const topBusy = homeFixKey !== null && homeBusy.has(homeFixKey);
   setHidden(n.fix, !homeFix);
-  n.fix.disabled = homeFixBusy;
-  setText(n.fix.querySelector('.btn-label'), homeFixBusy ? 'Solucionando…' : 'Solucionar');
+  n.fix.disabled = topBusy;
+  setText(n.fix.querySelector('.btn-label'), topBusy ? 'Solucionando…' : 'Solucionar');
+  syncList(n.problemList, problems, (problem) => problem.key, createProblem, updateProblem);
+  setHidden(n.problemCard, problems.length === 0);
 
   const ongoing = ongoingOrders(app.rows, HOME_ONGOING_MAX);
   syncList(n.ongoingList, ongoing, (row) => row.key, createOngoing, updateOngoing);
@@ -219,15 +259,29 @@ function updateHome() {
 /** Los arreglos que se pueden hacer desde donde estás: el reinicio del bot es solo de la app de la PC. */
 function fixAvailable(fix) {
   if (fix.kind === 'bot-restart') return !isMobile;
+  if (fix.kind === 'care') return fix.target === 'config' || canDo('control');
   if (fix.kind === 'retry-server') return true;
   return true;
 }
 
-/** Lo que hace "Solucionar": reintentar, prender el programa caído o abrir el arreglo que ya existe. */
-async function runHomeFix() {
-  const fix = homeFix;
-  if (!fix || homeFixBusy) return;
-  homeFixBusy = true;
+/** Le pide al servicio que solucione un programa caído o la configuración (POST /api/care/fix). Un 409 (frenado a propósito u ocupado) se cuenta tal cual. */
+async function runCareFix(target) {
+  try {
+    const { status, json } = await apiJson('/api/care/fix', { method: 'POST', body: { target }, timeoutMs: 60000 });
+    if (json?.care) app.care = json.care;
+    if (status === 200 && json.ok !== false) notify(json.message ?? 'Listo', 'ok');
+    else notify(json.message ?? json.error ?? 'No se pudo solucionar', status === 409 ? 'info' : 'bad');
+  } catch (error) {
+    notify(error.message || 'No se pudo solucionar', 'bad');
+  }
+}
+
+/** Lo que hace "Solucionar": reintentar, prender el programa caído o abrir el arreglo que ya existe. Sin argumentos, el del botón de arriba. */
+async function runHomeFix(given = null, givenKey = null) {
+  const fix = given ?? homeFix;
+  const key = given ? givenKey : homeFixKey;
+  if (!fix || (key !== null && homeBusy.has(key))) return;
+  if (key !== null) homeBusy.add(key);
   updateHome();
   try {
     if (fix.kind === 'retry-server') {
@@ -245,6 +299,8 @@ async function runHomeFix() {
       } else {
         notify('Probé de nuevo. Si sigue igual, abrí la app de LP Cine Vault instalada en la PC.', 'info');
       }
+    } else if (fix.kind === 'care') {
+      await runCareFix(fix.target);
     } else if (fix.kind === 'start-part') {
       const part = partById(fix.id);
       if (part) await performPartAction(part, 'start');
@@ -258,7 +314,7 @@ async function runHomeFix() {
       goTo('ajustes', isMobile ? 'telegram' : null);
     }
   } finally {
-    homeFixBusy = false;
+    if (key !== null) homeBusy.delete(key);
     await refresh({ force: true });
   }
 }

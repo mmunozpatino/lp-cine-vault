@@ -165,12 +165,13 @@ async function doRefresh() {
     return;
   }
   const wantLibrary = Date.now() - app.libraryAt > LIBRARY_MS;
-  const [bot, service, control, library, orders] = await Promise.all([
+  const [bot, service, control, library, orders, care] = await Promise.all([
     fetchOptional('/api/bot'),
     fetchOptional('/api/service'),
     isMobile ? null : fetchOptional('/api/control'),
     wantLibrary ? fetchOptional('/api/library') : null,
     fetchOptional('/api/orders'),
+    fetchOptional('/api/care'),
     // Fuentes se consulta solo estando en Fuentes; su pantalla se dibuja con lo que llegue.
     app.view === 'fuentes' ? loadSources() : null,
   ]);
@@ -178,6 +179,7 @@ async function doRefresh() {
     app.orders = orders;
     app.ordersAt = Date.now();
   }
+  app.care = Array.isArray(care?.programs) ? care : null; // 404 o error: null, y todo sigue como antes
   if (bot) app.bot = bot;
   if (service) app.service = service;
   if (control) app.control = control;

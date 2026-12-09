@@ -485,55 +485,164 @@ const DOWNLOAD_FOLDER_TEXT = {
   sonarr: 'Las series no se pueden guardar',
 };
 
+// Qué hace cada programa, en una oración y sin jerga: la persona no tiene por qué saber qué es Radarr.
+const PROGRAM_HELP = {
+  jellyfin: 'Es el programa donde mirás tus películas y series.',
+  radarr: 'Es el programa que busca y baja las películas.',
+  sonarr: 'Es el programa que busca y baja las series.',
+  prowlarr: 'Es el programa que busca en las fuentes que elegiste.',
+  qbittorrent: 'Es el programa que hace las descargas.',
+  bazarr: 'Es el programa que agrega los subtítulos.',
+  seerr: 'Es la página donde se pueden pedir películas y series.',
+  bot: 'Es el que recibe los pedidos por Telegram.',
+};
+const programHelp = (id) => PROGRAM_HELP[id] ?? 'Es uno de los programas del servidor.';
+
+// Los que el autocuidado vigila (el servicio manda solo estos en `care.programs`).
+const CARE_PROGRAMS = ['jellyfin', 'radarr', 'sonarr', 'prowlarr', 'qbittorrent', 'bazarr'];
+
+const CARE_FOLDER_NAME = { movies: 'películas', series: 'series', downloads: 'descargas' };
+const timesText = (count) => (count === 1 ? '1 vez' : `${count} veces`);
+
+/** Los problemas que cuenta el autocuidado (`care`: GET /api/care): programas caídos, carpetas que faltan y configuración. */
+function careProblems(care, nameOf, onPurpose) {
+  const found = [];
+  const working = care.enabled !== false;
+  for (const program of care.programs ?? []) {
+    if (!CARE_PROGRAMS.includes(program.id) || onPurpose.has(program.id)) continue;
+    if (!['down', 'restarting', 'gave-up'].includes(program.state) || program.reason === 'not-installed') continue;
+    const name = program.name ?? nameOf(program.id);
+    const key = `part:${program.id}`;
+    const what = programHelp(program.id);
+    if (program.reason === 'permission') {
+      found.push({ key, text: `${name} no arranca`, help: `Windows no me deja prenderlo. Reiniciá la PC. ${what}`, fix: null });
+    } else if (program.state === 'gave-up') {
+      found.push({ key, text: `${name} no arranca`, help: `Lo intenté ${timesText(program.attempts ?? 0)} y no arranca. ${what}`, fix: { kind: 'care', target: program.id } });
+    } else if (working) {
+      found.push({ key, text: `${name} se cerró. Lo estoy prendiendo…`, help: what, fix: null });
+    } else {
+      found.push({ key, text: `${name} no responde`, help: what, fix: { kind: 'care', target: program.id } });
+    }
+  }
+  for (const folder of care.folders ?? []) {
+    if (folder.ok !== false || !CARE_FOLDER_NAME[folder.role]) continue;
+    found.push({ key: `folder:${folder.role}`, text: `No encuentro la carpeta de ${CARE_FOLDER_NAME[folder.role]}`, help: 'Fijate si el disco está conectado.', fix: null });
+  }
+  if (care.config?.state === 'problem') {
+    for (const problem of care.config.problems ?? []) {
+      found.push({ key: `config:${problem.id}`, text: String(problem.text ?? 'Hay algo mal en la configuración'), help: 'Reviso la configuración y la arreglo. No toco tus películas ni tus carpetas.', fix: { kind: 'care', target: 'config' } });
+    }
+  }
+  return found;
+}
+
 /**
- * Los problemas, del más urgente al menos. Cada uno es { text, fix } con fix = null o
- * { kind: 'folder-fix' | 'start-part' | 'bot-restart' | 'open-settings', id? }.
+ * Los problemas, del más urgente al menos. Cada uno es { key, text, help, fix }: `help` es una oración que explica qué es y fix = null o
+ * { kind: 'folder-fix' | 'start-part' | 'bot-restart' | 'open-settings' | 'care', id?, target? }. Con `care` (opcional), los programas
+ * que vigila el autocuidado salen de ahí, sin repetirse con `status.parts`.
  */
-function homeProblems({ status, control = null, bot = null, service = null, features = null }) {
+function homeProblems({ status, control = null, bot = null, service = null, features = null, care = null }) {
   const problems = [];
   const parts = effectiveParts(status?.parts, { bot, service, features });
   const onPurpose = new Set(control?.stoppedIds ?? []);
+  const nameOf = (id) => PART_INFO[id]?.name ?? id;
+  const covered = new Set((care?.programs ?? []).map((program) => program.id));
   for (const part of parts) {
     if (part.state === 'down' || part.id === 'tailscale') continue;
     if ((part.issues ?? []).some((issue) => issue.fix === 'downloadFolder') && DOWNLOAD_FOLDER_TEXT[part.id]) {
-      problems.push({ text: DOWNLOAD_FOLDER_TEXT[part.id], fix: { kind: 'folder-fix', id: part.id } });
+      problems.push({
+        key: `folder-fix:${part.id}`,
+        text: DOWNLOAD_FOLDER_TEXT[part.id],
+        help: `${part.name ?? nameOf(part.id)} no llega a la carpeta de descargas. Solucionar lo revisa y, si hace falta, la arregla.`,
+        fix: { kind: 'folder-fix', id: part.id },
+      });
     }
   }
+  const careList = care ? careProblems(care, nameOf, onPurpose) : [];
+  for (const entry of careList) if (entry.key.startsWith('part:')) problems.push(entry);
   for (const part of parts) {
     if (part.id === 'tailscale') continue; // Desconectado no es una falla: puede ser a propósito.
     if (part.state !== 'down' && part.state !== 'error') continue;
     if (part.included) continue; // Lo del bot incluido se cuenta abajo, con su propio texto.
     if (onPurpose.has(part.id)) continue;
-    const name = part.name ?? PART_INFO[part.id]?.name ?? part.id;
-    if (part.state === 'error') problems.push({ text: `No pude comprobar ${name}`, fix: null });
-    else problems.push({ text: `${name} no responde`, fix: part.control ? { kind: 'start-part', id: part.id } : null });
+    if (covered.has(part.id)) continue; // Ya lo cuenta el autocuidado.
+    const name = part.name ?? nameOf(part.id);
+    if (part.state === 'error') {
+      problems.push({ key: `part:${part.id}`, text: `No pude comprobar ${name}`, help: 'No logré preguntarle si anda. Probá de nuevo en un rato.', fix: null });
+    } else {
+      const fix = !part.control ? null : care && CARE_PROGRAMS.includes(part.id) ? { kind: 'care', target: part.id } : { kind: 'start-part', id: part.id };
+      problems.push({ key: `part:${part.id}`, text: `${name} no responde`, help: programHelp(part.id), fix });
+    }
   }
   if (includedBotOn(bot) && serverOn(features, 'bot') && !onPurpose.has('bot-included')) {
     const moduleFailed = service?.modules?.find((item) => item.name === 'bot')?.state === 'failed';
-    if (bot.state === 'failed' || moduleFailed) problems.push({ text: 'El bot de Telegram no pudo arrancar', fix: { kind: 'bot-restart' } });
-    else if (bot.state === 'token') problems.push({ text: 'Telegram no acepta el token del bot', fix: { kind: 'open-settings' } });
-    else if (bot.state === 'webhook') problems.push({ text: 'El bot de Telegram ya usa otro buzón', fix: { kind: 'open-settings' } });
-    else if (bot.state === 'other-pc') problems.push({ text: 'Otro programa está usando el bot de Telegram', fix: { kind: 'open-settings' } });
+    const botHelp = programHelp('bot');
+    if (bot.state === 'failed' || moduleFailed) problems.push({ key: 'bot', text: 'El bot de Telegram no pudo arrancar', help: `${botHelp} Solucionar prueba prenderlo de nuevo.`, fix: { kind: 'bot-restart' } });
+    else if (bot.state === 'token') problems.push({ key: 'bot', text: 'Telegram no acepta el token del bot', help: 'El token es la clave que Telegram le dio al bot. Hay que cargarlo de nuevo en Ajustes.', fix: { kind: 'open-settings' } });
+    else if (bot.state === 'webhook') problems.push({ key: 'bot', text: 'El bot de Telegram ya usa otro buzón', help: 'Ese bot está conectado a otro lado. Creá uno nuevo con @BotFather y cargalo en Ajustes.', fix: { kind: 'open-settings' } });
+    else if (bot.state === 'other-pc') problems.push({ key: 'bot', text: 'Otro programa está usando el bot de Telegram', help: 'Dos programas no pueden usar el mismo bot a la vez. Apagá el otro.', fix: { kind: 'open-settings' } });
   }
+  for (const entry of careList) if (!entry.key.startsWith('part:')) problems.push(entry);
   const low = (status?.disks?.items ?? []).filter((disk) => disk.low);
-  for (const disk of low) problems.push({ text: `Queda poco espacio en ${disk.id}`, fix: null });
+  for (const disk of low) problems.push({ key: `disk:${disk.id}`, text: `Queda poco espacio en ${disk.id}`, help: 'Si el disco se llena, las descargas se cortan.', fix: null });
   return problems;
+}
+
+/** Los problemas que se listan en la tarjeta "Qué está pasando": ninguno si no hay conexión, no hay datos o está todo frenado. */
+function homeProblemList({ reachable = true, status = null, control = null, bot = null, service = null, features = null, care = null } = {}) {
+  if (!reachable || !status) return [];
+  if (isAllStopped(control, effectiveParts(status.parts, { bot, service, features }), bot)) return [];
+  return homeProblems({ status, control, bot, service, features, care });
 }
 
 /**
  * { level, text, fix }. `reachable` es si el servicio respondió la última vez. Con `status` nulo y `reachable` verdadero, todavía
  * se está conectando.
  */
-function homeStatus({ reachable = true, status = null, control = null, bot = null, service = null, features = null } = {}) {
+function homeStatus({ reachable = true, status = null, control = null, bot = null, service = null, features = null, care = null } = {}) {
   if (!reachable) return { level: 'down', text: 'El servidor no responde', fix: { kind: 'retry-server' } };
   if (!status) return { level: 'wait', text: 'Conectando con la PC…', fix: null };
   const parts = effectiveParts(status.parts, { bot, service, features });
   if (isAllStopped(control, parts, bot)) return { level: 'stopped', text: 'Todo frenado', fix: null };
-  const problems = homeProblems({ status, control, bot, service, features });
+  const problems = homeProblems({ status, control, bot, service, features, care });
   if (!problems.length) return { level: 'ok', text: 'Todo anda', fix: null };
   const [first, ...rest] = problems;
   const more = rest.length ? ` · y ${rest.length === 1 ? '1 más' : `${rest.length} más`}` : '';
   return { level: 'warning', text: first.text + more, fix: first.fix };
+}
+
+// --- Autocuidado: lo que la app hizo sola, para Ajustes ---
+
+/** "hace un momento", "hace 5 minutos", "hace 2 horas", "hace 3 días". */
+function agoText(iso, now = Date.now()) {
+  const time = iso ? new Date(iso).getTime() : NaN;
+  if (!Number.isFinite(time)) return '';
+  const minutes = Math.max(0, Math.floor((now - time) / 60000));
+  if (minutes < 2) return 'hace un momento';
+  if (minutes < 60) return `hace ${minutes} minutos`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? 'hace 1 hora' : `hace ${hours} horas`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? 'hace 1 día' : `hace ${days} días`;
+}
+
+/** Lo último que hizo el autocuidado (hasta `max`, el más nuevo primero), con su "hace…". */
+function careHistoryRows(care, max = 5, now = Date.now()) {
+  return (Array.isArray(care?.history) ? care.history : [])
+    .filter((entry) => typeof entry?.text === 'string' && entry.text)
+    .slice(0, max)
+    .map((entry, index) => ({ key: `${entry.at}|${entry.id}|${entry.kind}|${index}`, text: entry.text, when: agoText(entry.at, now) }));
+}
+
+/** El estado del autocuidado en palabras para Ajustes: { on, text, note }. null sin `care` (servicio viejo). */
+function careSettingsView(care) {
+  if (!care) return null;
+  const on = care.enabled === true;
+  return {
+    on,
+    text: on ? 'Prendido' : 'Apagado',
+    note: on && care.canRepair === false ? 'En esta PC solo prendo los programas que se cierran. No puedo revisar su configuración.' : null,
+  };
 }
 
 // --- Pedidos ---

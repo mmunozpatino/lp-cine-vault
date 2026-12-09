@@ -7,6 +7,7 @@ const SETTINGS_CARDS = [
   ['carpetas', 'Carpetas'],
   ['telegram', 'Telegram'],
   ['subtitulos', 'Subtítulos'],
+  ['autocuidado', 'Autocuidado'],
   ['acceso', isMobile ? 'Contraseña y acceso' : 'Celular y acceso'],
 ];
 
@@ -14,6 +15,7 @@ let settingsNodes = null;
 let telegramEditing = false;
 let devicesData = null;
 let devicesAt = 0;
+let careSaving = false;
 
 const textRow = (label, valueNode, className = '') => h('div', { class: `kv ${className}`.trim() }, h('span', { class: 'kv-label', text: label }), valueNode);
 
@@ -157,6 +159,72 @@ function updateSubtitlesCard(card) {
   });
   setText(r.note, note);
   setHidden(r.note, !note);
+}
+
+// --- Autocuidado ---
+
+function buildCareCard() {
+  const intro = h('p', { class: 'muted', text: 'La app vigila los programas del servidor: si uno se cierra, lo vuelve a prender sola, y si algo falla te lo explica en Inicio.' });
+  const switchInput = h('input', { type: 'checkbox', class: 'care-switch', role: 'switch', id: 'care-enabled' });
+  switchInput.addEventListener('change', () => saveCareEnabled(switchInput));
+  const switchLabel = h('label', { class: 'toggle-row', for: 'care-enabled' }, h('span', { class: 'toggle-text' }, h('strong', { text: 'Cuidar los programas solos' })), switchInput);
+  const state = h('span', { class: 'chip' });
+  const stateRow = h('div', { class: 'toggle-row' }, h('span', { class: 'toggle-text' }, h('strong', { text: 'Cuidar los programas solos' })), state);
+  const note = h('p', { class: 'muted small-text' });
+  const hint = h('p', { class: 'muted small-text', text: 'Se cambia desde la app de la PC.' });
+  const historyLabel = h('span', { class: 'group-label', text: 'Lo último que hice' });
+  const history = h('div', { class: 'care-history' });
+  const empty = h('p', { class: 'muted small-text', text: 'Todavía no hizo falta hacer nada.' });
+  const node = h('section', { class: 'card settings-card', id: 'card-autocuidado' }, h('h2', { text: 'Autocuidado' }), intro, isMobile ? stateRow : switchLabel, note, isMobile ? hint : null, historyLabel, history, empty);
+  node.refs = { switchInput, state, note, history, empty, historyLabel };
+  return node;
+}
+
+/** Prende o apaga el autocuidado (solo la app de la PC). Si falla, la tecla vuelve a como estaba. */
+async function saveCareEnabled(input) {
+  if (careSaving) return;
+  careSaving = true;
+  input.disabled = true;
+  try {
+    const next = await apiOk('/api/care/enabled', { method: 'POST', body: { enabled: input.checked } });
+    if (Array.isArray(next?.programs)) app.care = next;
+  } catch (error) {
+    notify(error.message || 'No se pudo cambiar el autocuidado', 'bad');
+  } finally {
+    careSaving = false;
+    renderAll();
+  }
+}
+
+function createCareEntry() {
+  const text = h('span', { class: 'care-text' });
+  const when = h('span', { class: 'muted small-text' });
+  const node = h('div', { class: 'care-entry' }, text, when);
+  node.refs = { text, when };
+  return node;
+}
+
+function updateCareCard(card) {
+  const r = card.refs;
+  const view = careSettingsView(app.care);
+  setHidden(card, !view);
+  if (!view) return;
+  if (isMobile) {
+    setText(r.state, view.text);
+    r.state.className = `chip ${view.on ? 'ok' : 'neutral'}`;
+  } else {
+    if (!careSaving) r.switchInput.checked = view.on;
+    r.switchInput.disabled = careSaving;
+    r.switchInput.setAttribute('aria-checked', String(r.switchInput.checked));
+  }
+  setText(r.note, view.note ?? '');
+  setHidden(r.note, !view.note);
+  const rows = careHistoryRows(app.care);
+  syncList(r.history, rows, (row) => row.key, createCareEntry, (node, row) => {
+    setText(node.refs.text, row.text);
+    setText(node.refs.when, row.when);
+  });
+  setHidden(r.empty, rows.length > 0);
 }
 
 // --- Telegram ---
@@ -572,6 +640,7 @@ function buildSettings() {
     carpetas: buildFoldersCard(),
     telegram: buildTelegramCard(),
     subtitulos: buildSubtitlesCard(),
+    autocuidado: buildCareCard(),
     acceso: buildAccessCard(),
   };
   const version = buildVersionCard();
@@ -605,6 +674,7 @@ function menuNotes() {
     carpetas: 'Películas, series y descargas',
     telegram: bot.text,
     subtitulos: info?.subtitles?.length ? 'Activados' : 'Subtítulos en español',
+    autocuidado: app.care?.enabled ? 'Prendido' : 'Apagado',
     acceso: isPreview || !pcHost ? 'Vincular y contraseña' : isTailscaleHost(pcHost) ? 'Por Tailscale' : 'Solo en tu wifi',
   };
 }
@@ -617,6 +687,7 @@ function updateSettings() {
   updateFoldersCard(n.cards.carpetas);
   updateTelegramCard(n.cards.telegram);
   updateSubtitlesCard(n.cards.subtitulos);
+  updateCareCard(n.cards.autocuidado);
   updateAccessCard(n.cards.acceso);
   updateVersionCard(n.version);
   if (isMobile) {
@@ -624,10 +695,11 @@ function updateSettings() {
     setHidden(n.subHead, !inSub);
     setHidden(n.head, inSub);
     setText(n.subTitle, inSub ? (SETTINGS_CARDS.find(([id]) => id === sub)?.[1] ?? '') : '');
-    for (const [id, card] of Object.entries(n.cards)) setHidden(card, !(inSub && sub === id));
+    for (const [id, card] of Object.entries(n.cards)) setHidden(card, !(inSub && sub === id) || (id === 'autocuidado' && !app.care));
     setHidden(n.version, inSub);
     const notes = menuNotes();
     for (const [id, { note }] of n.menuRows) setText(note, notes[id] ?? '');
+    setHidden(n.menuRows.get('autocuidado').row, !app.care);
   } else {
     setHidden(n.menu, true);
     setHidden(n.subHead, true);

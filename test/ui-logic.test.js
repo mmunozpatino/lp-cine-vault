@@ -4,9 +4,9 @@ import { describe, it } from 'node:test';
 
 // Las reglas de las pantallas nuevas (semáforo de Inicio, programas, pedidos) viven en ui/logic.js, sin DOM.
 const read = (name) => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8');
-const { homeStatus, effectiveParts, isAllStopped, advancedSummary, partStateLabel, uptimeText, buildOrderRows, orderCounts, filterOrders, ongoingOrders, recentArrivals, ramView, diskRows, botSettingsText, posterUrl } =
+const { homeStatus, effectiveParts, isAllStopped, advancedSummary, partStateLabel, uptimeText, buildOrderRows, orderCounts, filterOrders, ongoingOrders, recentArrivals, ramView, diskRows, botSettingsText, posterUrl, homeProblems, homeProblemList, agoText, careHistoryRows, careSettingsView } =
   new Function(
-    `${read('logic.js')}; return { homeStatus, effectiveParts, isAllStopped, advancedSummary, partStateLabel, uptimeText, buildOrderRows, orderCounts, filterOrders, ongoingOrders, recentArrivals, ramView, diskRows, botSettingsText, posterUrl };`,
+    `${read('logic.js')}; return { homeStatus, effectiveParts, isAllStopped, advancedSummary, partStateLabel, uptimeText, buildOrderRows, orderCounts, filterOrders, ongoingOrders, recentArrivals, ramView, diskRows, botSettingsText, posterUrl, homeProblems, homeProblemList, agoText, careHistoryRows, careSettingsView };`,
   )();
 
 const features = { configured: true, servers: {}, functions: {} };
@@ -192,5 +192,110 @@ describe('estructura de la interfaz', () => {
     for (const name of ['dom.js', 'view-home.js', 'view-pedir.js', 'view-orders.js', 'view-sources.js', 'view-settings.js', 'view-advanced.js', 'tools.js', 'gates.js', 'actions.js', 'update.js', 'main.js']) {
       assert.doesNotMatch(read(name), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, name);
     }
+  });
+});
+
+describe('autocuidado en Inicio', () => {
+  const careOf = (programs = [], extra = {}) => ({ enabled: true, canRepair: true, programs, folders: [], config: { state: 'ok', problems: [] }, history: [], ...extra });
+  const program = (id, state, extra = {}) => ({ id, name: id, state, attempts: 0, reason: null, ...extra });
+
+  it('sin `care` es idéntico a antes, y cada problema trae una explicación', () => {
+    const parts = [part('radarr', 'down'), part('jellyfin')];
+    const problems = homeProblems({ status: status(parts), features });
+    assert.equal(problems.length, 1);
+    assert.deepEqual(problems[0], { key: 'part:radarr', text: 'radarr no responde', help: 'Es el programa que busca y baja las películas.', fix: { kind: 'start-part', id: 'radarr' } });
+    assert.deepEqual(homeStatus({ status: status(parts), features }).fix, { kind: 'start-part', id: 'radarr' });
+  });
+
+  it('todos los problemas de siempre tienen ayuda de una oración y clave distinta', () => {
+    const radarr = part('radarr', 'warning', { issues: [{ message: 'x', fix: 'downloadFolder' }] });
+    const bot = { enabled: true, state: 'token' };
+    const disks = { items: [{ id: 'F:', low: true }] };
+    const problems = homeProblems({ status: status([radarr, part('prowlarr', 'error'), part('sonarr', 'down')], { disks }), bot, features });
+    assert.ok(problems.length >= 5);
+    for (const problem of problems) assert.ok(problem.help && problem.help.endsWith('.'), problem.key);
+    assert.equal(new Set(problems.map((problem) => problem.key)).size, problems.length);
+  });
+
+  it('con el cuidado prendido, un programa que se está levantando no tiene botón y no se repite', () => {
+    const parts = [part('radarr', 'down'), part('sonarr', 'down')];
+    const care = careOf([program('radarr', 'restarting'), program('sonarr', 'down')]);
+    const problems = homeProblems({ status: status(parts), features, care });
+    assert.equal(problems.length, 2);
+    assert.deepEqual(problems.map((problem) => problem.fix), [null, null]);
+    assert.match(problems[0].text, /lo estoy prendiendo/i);
+    assert.equal(homeStatus({ status: status(parts), features, care }).fix, null);
+  });
+
+  it('gave-up cuenta los intentos y llama a /api/care/fix', () => {
+    const care = careOf([program('sonarr', 'gave-up', { attempts: 4 })]);
+    const [problem] = homeProblems({ status: status([part('sonarr', 'down')]), features, care });
+    assert.match(problem.help, /Lo intenté 4 veces y no arranca/);
+    assert.deepEqual(problem.fix, { kind: 'care', target: 'sonarr' });
+  });
+
+  it('sin permiso de Windows no hay botón: se explica', () => {
+    const care = careOf([program('radarr', 'gave-up', { reason: 'permission', attempts: 2 })]);
+    const [problem] = homeProblems({ status: status([part('radarr', 'down')]), features, care });
+    assert.equal(problem.fix, null);
+    assert.match(problem.help, /Windows no me deja prenderlo\. Reiniciá la PC/);
+  });
+
+  it('lo frenado a propósito no es problema, ni por el cuidado ni por el estado', () => {
+    const care = careOf([program('radarr', 'stopped')]);
+    assert.deepEqual(homeProblems({ status: status([part('radarr', 'down')]), features, care }), []);
+    const onPurpose = homeProblems({ status: status([part('sonarr', 'down')]), control: { stoppedIds: ['sonarr'] }, features, care: careOf([program('sonarr', 'down')]) });
+    assert.deepEqual(onPurpose, []);
+  });
+
+  it('con el cuidado apagado, un programa caído se soluciona por /api/care/fix; Seerr sigue con el arranque de siempre', () => {
+    const care = careOf([], { enabled: false });
+    const problems = homeProblems({ status: status([part('radarr', 'down'), part('seerr', 'down')]), features, care });
+    assert.deepEqual(problems.map((problem) => problem.fix), [{ kind: 'care', target: 'radarr' }, { kind: 'start-part', id: 'seerr' }]);
+  });
+
+  it('carpeta que falta y problema de configuración', () => {
+    const care = careOf([], { folders: [{ role: 'movies', ok: true }, { role: 'series', ok: false }], config: { state: 'problem', problems: [{ id: 'prowlarr', text: 'Prowlarr no está conectado con Radarr' }] } });
+    const problems = homeProblems({ status: status([part('radarr')]), features, care });
+    assert.deepEqual(problems.map((problem) => problem.key), ['folder:series', 'config:prowlarr']);
+    assert.equal(problems[0].text, 'No encuentro la carpeta de series');
+    assert.equal(problems[0].help, 'Fijate si el disco está conectado.');
+    assert.equal(problems[0].fix, null);
+    assert.deepEqual(problems[1].fix, { kind: 'care', target: 'config' });
+  });
+
+  it('con todo frenado o sin conexión, la lista queda vacía', () => {
+    const parts = [part('radarr', 'down')];
+    const care = careOf([program('radarr', 'down')]);
+    assert.deepEqual(homeProblemList({ reachable: false, status: status(parts), features, care }), []);
+    assert.deepEqual(homeProblemList({ status: status(parts), control: { allStopped: true, stoppedIds: ['radarr'] }, features, care }), []);
+    assert.equal(homeProblemList({ status: status(parts), features, care }).length, 1);
+  });
+});
+
+describe('autocuidado en Ajustes', () => {
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  it('"hace…" en español', () => {
+    assert.equal(agoText('2026-12-08T11:59:30Z', now), 'hace un momento');
+    assert.equal(agoText('2026-12-08T11:30:00Z', now), 'hace 30 minutos');
+    assert.equal(agoText('2026-12-08T10:00:00Z', now), 'hace 2 horas');
+    assert.equal(agoText('2026-12-05T12:00:00Z', now), 'hace 3 días');
+    assert.equal(agoText('no es fecha', now), '');
+  });
+
+  it('muestra hasta 5 cosas del historial', () => {
+    const history = Array.from({ length: 8 }, (_, index) => ({ at: '2026-12-08T11:00:00Z', kind: 'restarted', id: 'radarr', text: `Cosa ${index}` }));
+    const rows = careHistoryRows({ history }, 5, now);
+    assert.equal(rows.length, 5);
+    assert.equal(rows[0].when, 'hace 1 hora');
+    assert.equal(new Set(rows.map((row) => row.key)).size, 5);
+    assert.deepEqual(careHistoryRows(null), []);
+  });
+
+  it('estado y aclaración si no puede reparar', () => {
+    assert.equal(careSettingsView(null), null);
+    assert.deepEqual(careSettingsView({ enabled: true, canRepair: true }), { on: true, text: 'Prendido', note: null });
+    assert.match(careSettingsView({ enabled: true, canRepair: false }).note, /solo prendo los programas/);
+    assert.equal(careSettingsView({ enabled: false }).text, 'Apagado');
   });
 });
