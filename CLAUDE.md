@@ -96,7 +96,7 @@ app (Electron, bandeja) --lanza--> supervisor.js --levanta/vigila--> service.js 
 - **Módulos (`backend/service-modules.js`):** cada uno es `{ name, start(context), stop(), critical? }`; se arrancan en orden y
   se frenan al revés (8 s de tope cada uno). Un módulo que falla no tira a los demás y queda en estado `failed` con su error.
   `critical: true` (solo `http`) hace que el servicio termine si ese módulo falla, para que el supervisor lo reintente.
-  **Dónde se enchufa uno nuevo:** en `createModules` de `backend/service.js`. Hoy hay cuatro: `http` (crítico), `bot`, `orders` y `care` (no críticos).
+  **Dónde se enchufa uno nuevo:** en `createModules` de `backend/service.js`. Hoy hay cinco: `http` (crítico), `bot`, `orders`, `care` y `remote` (no críticos).
 - **`GET /api/service`:** `{ version, startedAt, pid, memoryBytes, modules: [{ name, state, since, error, critical }] }`.
   Mismas reglas de acceso que `/api/status` (desde la PC sin login; desde la red, con sesión). `version` viene de `LP_VERSION`
   (la pasa la app) o de `ui/build-info.json`; sin eso, `dev`.
@@ -426,3 +426,46 @@ los tests (`test/care*.test.js`, con `test/care-fakes.js`) corren con programas,
   corre (instalación nueva, servicio por arreglar o firewall por ajustar).
 - **Probar:** nunca contra los programas reales. Los tests de `elevated` corren PowerShell de verdad solo en Windows, con `sc.exe` reemplazado por
   una función de mentira ANTES de ejecutar (el test comprueba que el texto no tenga `sc.exe`).
+
+## Fuera de casa (etapa 6): el relevo y el servicio
+
+Buscar, pedir, ver y cancelar desde el celular fuera de casa, sin Tailscale ni puertos abiertos. Contrato: `diseno-cine-vault/contrato-fuera-de-casa.md`.
+La interfaz (Ajustes, celular) es otra parte; acá está el relevo y el módulo de la PC.
+
+```text
+celular --HTTPS--> Worker (remote/) -> Durable Object Relay <==WebSocket saliente== módulo `remote` (backend/remote/) -> ordering
+```
+
+- **Relevo (`remote/`):** Worker `lp-cine-vault-remoto`, ES modules, sin dependencias, con `Relay` (uno por casa, API de hibernación) y `Registry`
+  (uno solo, aplica `MAX_HOUSES`, 5 por defecto). `wrangler.toml` usa `[[migrations]] new_sqlite_classes` (la forma clásica; el wrangler nuevo
+  acepta también `[exports.<Clase>]` y las dos andan). **Lo publica la usuaria a mano** (`npx wrangler deploy` desde `remote/`, ver su README);
+  ningún agente publica, ni corre `wrangler login` o `deploy`. Tests en `remote/test/` (Durable Objects simulados, `node --test`); el `npm test`
+  de la raíz los corre solos. Sin URL, ids ni nombres reales en el repo (`ejemplo.workers.dev`).
+- **Formatos (los usa la interfaz del celular):** `houseId`, `d` (id del dispositivo) = 16 bytes al azar en base64url (22 letras); clave `k` y
+  `pcKey` = 32 bytes en base64url (43). Pedido `POST /h/<houseId>/r` con `{ d, n, iv, c }`: `iv` = 12 bytes y `c` = texto cifrado + etiqueta
+  de 16 bytes, los dos en base64url sin relleno (es lo que da WebCrypto). Respuesta del relevo: `200 { iv, c }`, o `400 { code: 'bad' }` (la PC
+  no pudo descifrar o no reconoce al dispositivo, sin más detalle), `503 pc-offline`, `504 timeout`, `429 rate-limit|busy`, `413 too-big`.
+  AAD `lpcv1|<houseId>|<d>|q|<n>` (ida) y `...|r|<n>` (vuelta). Contenido de ida `{ op, args }`, de vuelta `{ status, body }`.
+- **Módulo `remote` (`backend/remote/`, `{ name: 'remote', critical: false }` en `createModules`, después de `orders`):** `index.js` (`createRemote`:
+  módulo y `control`), `client.js` (WebSocket de Node, reconexión 1, 2, 5, 10, 30, 60 s, `ping` cada 30 s, `stop()` en menos de 2 s), `crypto.js`
+  (AES-256-GCM con `node:crypto`, respuestas siempre `null` sin detalle), `config.js` (`remote.json`, dirección del relevo), `handler.js` (lista blanca),
+  `default.js` (lo cablea a la PC). `service.js` crea **un solo** `createAuth()` y lo pasa a `createDefaultServer` (parámetro `auth`) y al módulo.
+- **`<datos>\remote.json`:** `{ enabled, relayUrl, houseId, pcKey, devices: [{ id, pairedDeviceId, name, key, createdAt, lastSeenAt, counter }] }`. Se
+  escribe entero a un temporal que se protege con `icacls` (solo ese usuario de Windows, como `programs.json`) y se renombra. Roto: el módulo queda
+  apagado y la pantalla lo avisa; cargar la dirección de nuevo lo arregla. Apagado por defecto: sin configurar y prendido no se conecta a nada.
+- **`relayUrl`:** solo `https://nombre`, con `.workers.dev` o dominio propio; sin IP, `http`, puerto, ruta, usuario ni consulta (`validateRelayUrl`).
+  `POST /api/remote/setup` además prueba `GET /health` antes de guardar.
+- **Lista blanca:** solo `search`, `profiles`, `orders.list`, `orders.create` (con `via: 'remoto'`, queda `requestedBy: 'remoto'`) y `orders.cancel`.
+  Atiende con el mismo `ordering` de las rutas (nunca una llamada HTTP a sí misma). Cualquier otra op: `403 forbidden`. Con la función `order`
+  apagada, las cinco dan `403 feature-off`. Cancelar es lo de casa: solo un pedido de la app en espera, sin contraseña (`409 sent` si ya está enviado).
+  `orders.list` va sin el progreso de las descargas (eso sale del estado completo, que no se usa por el relevo).
+- **Contador:** `n` tiene que ser mayor al último guardado de ese dispositivo; se mueve **solo después de descifrar bien** (nadie lo quema sin la
+  clave) y se guarda en el archivo antes de atender. Un celular que se quita del emparejamiento de la app (`auth.hasDevice`) deja de valer enseguida.
+- **Rutas (`createApp`, parámetro `remote`):** `GET /api/remote` (PC: todo menos claves; red con sesión: solo `{ enabled, connected }`);
+  `POST /api/remote/setup|enable|disable` y `/devices/<id>/remove` solo desde la app de la PC (como `/api/setup`). `POST /api/remote/my-phone` solo
+  desde un celular emparejado con sesión (red local o Tailscale), nunca desde la PC ni por el relevo: crea o **renueva** su dispositivo (misma id,
+  clave nueva, contador en 0) y devuelve `{ u, h, d, k }`. Un celular por dispositivo emparejado, hasta 20.
+- **Registro:** `pedido remoto, op <op>, <status>`; nunca títulos, búsquedas, claves, nombres ni la dirección del relevo.
+- **Probar:** `test/remote-*.test.js` (con `test/remote-fakes.js`: WebSocket, temporizadores y archivos simulados) y el de punta a punta
+  (`test/remote-e2e.test.js`: celular con WebCrypto -> Worker simulado -> módulo -> respuesta descifrada). **Nunca** conectar el servicio a un relevo
+  real ni arrancarlo con la carpeta de datos real desde una prueba.

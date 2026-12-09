@@ -20,3 +20,7 @@ clave.txt
 bot.json
 bot-state.json
 bot.db*
+
+remote/.wrangler/
+remote/.dev.vars
+remote.json

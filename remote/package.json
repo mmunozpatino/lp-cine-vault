@@ -1,0 +1,10 @@
+{
+  "name": "lp-cine-vault-remoto",
+  "private": true,
+  "type": "module",
+  "description": "Relevo de Fuera de casa de LP Cine Vault (Cloudflare Worker). Sin dependencias de ejecucion.",
+  "scripts": {
+    "test": "node --test",
+    "deploy": "wrangler deploy"
+  }
+}

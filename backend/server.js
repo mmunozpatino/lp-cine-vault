@@ -1851,6 +1851,20 @@ export function createAuth({ file = AUTH_FILE, now = Date.now } = {}) {
       );
     },
 
+    /** Whether this id is a phone paired in the app (the "Fuera de casa" module asks it for each request). */
+    hasDevice(id) {
+      return typeof id === 'string' && data.devices.some((device) => device.id === id);
+    },
+
+    /** The paired phone behind a valid session token: { id, name }, or null. */
+    deviceOf(token) {
+      if (!this.isValidToken(token)) return null;
+      const tokenHash = sha256(token);
+      const session = data.sessions.find((candidate) => sameBytes(candidate.tokenHash, tokenHash) && now() < candidate.expires);
+      const device = session && data.devices.find((candidate) => candidate.id === session.deviceId);
+      return device ? { id: device.id, name: device.name } : null;
+    },
+
     logout(token) {
       const tokenHash = sha256(String(token));
       data.sessions = data.sessions.filter((session) => session.tokenHash !== tokenHash);
@@ -3482,6 +3496,7 @@ export function createApp(
     ordering = null,
     sources = null,
     care = null,
+    remote = null,
   },
 ) {
   let inFlight = null;
@@ -3574,6 +3589,37 @@ export function createApp(
       }
       const body = await readJsonBody(req);
       return sendJson(res, ...(removal ? await bot.removePerson(removal[1]) : await actions[pathname](body)));
+    }
+
+    // "Fuera de casa" (the relay), configuration side. Reading follows /api/status (the PC sees everything but keys; the phone at home, with a
+    // session, only whether it is on and connected). Setting it up, turning it on or off and removing a phone are only from the app of this PC
+    // (like /api/setup). /api/remote/my-phone gives the credentials to a phone that is paired AND has a session, from the local network or
+    // Tailscale: never from this PC's own app (it has no phone) and never through the relay (the relay only attends five operations).
+    if (remote && (pathname === '/api/remote' || pathname.startsWith('/api/remote/'))) {
+      if (pathname === '/api/remote') {
+        if (req.method !== 'GET') {
+          res.setHeader('Allow', 'GET');
+          return sendJson(res, 405, { error: 'Solo GET' });
+        }
+        return sendJson(res, ...remote.info({ local: isLocal }));
+      }
+      if (!post) {
+        res.setHeader('Allow', 'POST');
+        return sendJson(res, 405, { error: 'Solo POST' });
+      }
+      if (pathname === '/api/remote/my-phone') {
+        if (isLocal || origin === undefined || !auth) return sendJson(res, 403, { error: 'Solo desde un celular emparejado', code: 'phone-only' });
+        const device = auth.deviceOf(/^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1]);
+        if (!device) return sendJson(res, 401, { error: 'Hace falta iniciar sesión' });
+        return sendJson(res, ...(await remote.myPhone({ pairedDeviceId: device.id, name: device.name })));
+      }
+      if (!isLocal || origin === undefined) return sendJson(res, 403, { error: 'Solo desde la app de la PC' });
+      if (pathname === '/api/remote/setup') return sendJson(res, ...(await remote.setup(await readJsonBody(req))));
+      if (pathname === '/api/remote/enable') return sendJson(res, ...(await remote.setEnabled(true)));
+      if (pathname === '/api/remote/disable') return sendJson(res, ...(await remote.setEnabled(false)));
+      const removal = /^\/api\/remote\/devices\/([A-Za-z0-9_-]{22})\/remove$/.exec(pathname);
+      if (removal) return sendJson(res, ...(await remote.removeDevice(removal[1])));
+      return sendJson(res, 404, { error: 'No existe' });
     }
 
     // The care (Autocuidado): what it watches and did. Reading follows /api/status (outside this PC, with a session). Turning it on
@@ -4006,7 +4052,7 @@ export function createSharedActions() {
 }
 
 /** The real backend with all its parts. backend/service.js starts it as one module of the background service. */
-export function createDefaultServer({ service = null, bot = null, ordering = null, sources = null, care = null, shared = null, log = () => {} } = {}) {
+export function createDefaultServer({ service = null, bot = null, ordering = null, sources = null, care = null, shared = null, auth = null, remote = null, log = () => {} } = {}) {
   const features = createFeatures();
   ordering ??= createDefaultOrdering({ features: features.read });
   sources ??= createDefaultSources({ features: features.read, log });
@@ -4032,7 +4078,7 @@ export function createDefaultServer({ service = null, bot = null, ordering = nul
     control,
     serverInfo: createServerInfo({ get: (id, pathname) => readFromProgram(DEFAULT_CONFIG, id, pathname), features: features.read }),
     updates,
-    auth: createAuth(),
+    auth: auth ?? createAuth(),
     downloads: createDownloadControl(DEFAULT_CONFIG),
     requests: createRequestRemover(DEFAULT_CONFIG, { features: features.read, inProcess: bot, localOrders: ordering?.orders ?? null }),
     imports: createImporter(DEFAULT_CONFIG),
@@ -4046,5 +4092,6 @@ export function createDefaultServer({ service = null, bot = null, ordering = nul
     ordering,
     sources,
     care,
+    remote,
   });
 }

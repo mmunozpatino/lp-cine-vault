@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDefaultCare } from './care-default.js';
-import { createDefaultOrdering, createDefaultServer, createFeatures, createSharedActions, LISTEN, listen } from './server.js';
+import { createAuth, createDefaultOrdering, createDefaultServer, createFeatures, createSharedActions, LISTEN, listen } from './server.js';
+import { createDefaultRemote } from './remote/default.js';
 import { createBot } from './bot/control.js';
 import paths from './paths.cjs';
 import { createLogger, LOG_NAME } from './service-log.js';
@@ -78,10 +79,18 @@ export function createHttpModule({ createServer, host, port, listenImpl = listen
  * others. The Telegram bot is not critical: if it cannot start, HTTP goes on (and it stays at rest if it is not configured).
  * `bot` is the one made by createBot (backend/bot/control.js); the HTTP routes use its `control`. `orders` (orders made from the app,
  * backend/orders.js) retries the ones that were waiting for Radarr or Sonarr; not critical either. `care` (the Autocuidado,
- * backend/care.js) watches the programs and starts them again; not critical, and at rest unless it is on.
+ * backend/care.js) watches the programs and starts them again; not critical, and at rest unless it is on. `remote` ("Fuera de casa",
+ * backend/remote) keeps the connection to the relay so the phone can order from outside; not critical, and it connects to nothing unless
+ * it is configured and on. It attends with the same `ordering` as the routes, so it comes after `orders`.
  */
-export function createModules({ createServer, host, port, bot = createBot(), orders = null, care = null }) {
-  return [createHttpModule({ createServer, host, port }), bot.module, ...(orders ? [orders.module] : []), ...(care ? [care.module] : [])];
+export function createModules({ createServer, host, port, bot = createBot(), orders = null, care = null, remote = null }) {
+  return [
+    createHttpModule({ createServer, host, port }),
+    bot.module,
+    ...(orders ? [orders.module] : []),
+    ...(care ? [care.module] : []),
+    ...(remote ? [remote.module] : []),
+  ];
 }
 
 function ipcLogger() {
@@ -115,8 +124,11 @@ async function main() {
   // The busy set and the controller are one for the HTTP routes, the updater and the care: nobody acts on a program someone else is acting on.
   const shared = createSharedActions();
   const care = createDefaultCare({ shared, features: features.read, log });
-  const createServer = () => createDefaultServer({ service, bot: bot.control, ordering, care, shared, log: (message) => log.info(message) });
-  for (const module of createModules({ createServer, host: LISTEN.host, port: LISTEN.port, bot, orders: ordering.orders, care })) registry.add(module);
+  // One auth for the routes and for "Fuera de casa": a phone removed from the pairing stops working outside too.
+  const auth = createAuth();
+  const remote = createDefaultRemote({ auth, ordering, features: features.read, log });
+  const createServer = () => createDefaultServer({ service, bot: bot.control, ordering, care, shared, auth, remote: remote.control, log: (message) => log.info(message) });
+  for (const module of createModules({ createServer, host: LISTEN.host, port: LISTEN.port, bot, orders: ordering.orders, care, remote })) registry.add(module);
 
   let closing = null;
   const shutdown = (code = 0) => {

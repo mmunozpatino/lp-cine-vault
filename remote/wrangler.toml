@@ -1,0 +1,24 @@
+# Relevo de "Fuera de casa" de LP Cine Vault. Corre en la cuenta gratuita de Cloudflare de quien lo publica.
+# Sin KV, sin D1 y sin secretos: solo dos Durable Objects con almacenamiento SQLite (el único que acepta el plan gratuito).
+name = "lp-cine-vault-remoto"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+# Tope de casas (PC) que pueden usar este relevo. Una casa nueva por encima del tope se rechaza.
+[vars]
+MAX_HOUSES = "5"
+
+# Relay: uno por casa. Registry: uno solo, guarda qué casas existen para aplicar MAX_HOUSES.
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "Relay"
+
+[[durable_objects.bindings]]
+name = "REGISTRY"
+class_name = "Registry"
+
+# Forma clásica (migrations). Wrangler nuevo también acepta [exports.<Clase>] con storage = "sqlite";
+# esta sigue andando en las dos versiones.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Relay", "Registry"]
