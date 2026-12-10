@@ -49,7 +49,7 @@ Node 22 o más nuevo. Desde la carpeta del repo (rutas siempre entre comillas: l
 | `npm test` | Todos los tests (`node --test`), con carpetas temporales, puertos libres y programas simulados |
 | `npm run dist` | Instalador `dist\LP-Cine-Vault-2-Setup.exe` (NSIS, por usuario, sin administrador) |
 | `npm run preview` | La interfaz con un servicio simulado en `http://127.0.0.1:8899/?scenario=ok` (ver "Interfaz") |
-| `npm run apk` | `dist\LP Cine Vault 2.0.apk`; firmado con `~/.lp-cine-vault-2-firma` si existe, si no de depuración |
+| `npm run apk` | `dist\LP Cine Vault 2.0.apk`; firmado con `~/.lp-media-center-firma` si existe, si no de depuración |
 
 - `backend/`: sin dependencias de npm, solo módulos nativos. `server.js` (rutas y programas; `createApp`, `createDefaultServer`),
   `service.js` (punto de entrada del servicio), `service-modules.js`, `service-log.js`, `service-lock.cjs`, `supervisor.js`,
@@ -62,7 +62,7 @@ Node 22 o más nuevo. Desde la carpeta del repo (rutas siempre entre comillas: l
 
 **Identidad (convive con la app anterior sin tocarla):** paquete `lp-cine-vault-2`, `productName` y `.exe` "LP Cine Vault 2.0", appId
 `ar.lp.cinevault2`, puerto **8797** (la anterior usa 8787), origen `app://lp-cine-vault-2`, datos en `%USERPROFILE%\.lp-cine-vault-2`
-(`auth.json`, `features.json`, `orders.json`, `pausa.json`, `jellyfin.key`, `service.log`). Clave de firma local en `~/.lp-cine-vault-2-firma`.
+(`auth.json`, `features.json`, `orders.json`, `pausa.json`, `jellyfin.key`, `service.log`). Clave de firma local en `~/.lp-media-center-firma`, la misma de LP Media Center y LP Jellyfin Admin (alias `lp`).
 De `%USERPROFILE%\.cine-vault\config.json` (la configuración del otro bot, el instalado) solo se leen, sin escribir, `ports`, `library`,
 `monitor` y la clave de qBittorrent; **nunca** su token, personas, modo ni `mailboxKey`. Para pruebas, `LP_CINE_VAULT_DATA`,
 `LP_CINE_VAULT_PORT` y `LP_CINE_VAULT_HOST` cambian carpeta, puerto y dirección (la app instalada no los usa).
@@ -283,8 +283,8 @@ el servicio (`stopBackend`) y corre el instalador con `--updated /S --force-run`
 - **Sin ninguna release todavía:** no es un error. La redirección va a la lista de versiones (o da 404): la parte nativa
   devuelve "sin versión", la interfaz dice "Ya tenés la última versión" y no muestra nada molesto.
 - **Changelog:** `scripts/changelog.mjs` anda sin tag anterior (la primera versión lleva todos los commits).
-- **Primera versión:** hay que generar una clave de firma propia (otra que la de la app anterior: el appId es otro) y cargar los
-  dos secretos antes del primer push.
+- **Primera versión:** se usa la misma clave de firma que las otras apps LP (`~/.lp-media-center-firma`); la usuaria carga los dos secretos
+  desde la web de GitHub antes del primer push.
 
 ## Convivencia con la app anterior
 

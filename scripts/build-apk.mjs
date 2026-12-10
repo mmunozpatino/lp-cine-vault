@@ -1,4 +1,4 @@
-// Genera el APK. Si está la clave de firma de esta PC (fuera del repo), la usa: así el APK local se puede
+// Genera el APK. Si está la clave de firma de esta PC (fuera del repo; la misma de todas las apps LP), la usa: así el APK local se puede
 // instalar encima del publicado en GitHub. Sin clave, sale uno de depuración, que no se puede.
 // Resultado: dist\LP Cine Vault 2.0.apk. Gradle solo corre desde una pestaña del panel Terminal.
 
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const keyDir = path.join(os.homedir(), '.lp-cine-vault-2-firma');
+const keyDir = path.join(os.homedir(), '.lp-media-center-firma');
 const keystore = path.join(keyDir, 'lp-release.jks');
 const signed = existsSync(keystore);
 const env = {
