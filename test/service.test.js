@@ -501,7 +501,7 @@ describe('la app de Windows y el servicio', () => {
 
   test('el instalador cierra el servicio antes y solo toca LP Cine Vault 2.0.exe', () => {
     const nsh = fs.readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8');
-    const kills = nsh.match(/taskkill[^\n]*/g);
+    const kills = nsh.match(/taskkill[^\r\n]*/g);
     assert.deepEqual(kills, ['taskkill /F /IM "LP Cine Vault 2.0.exe"\'']);
     assert.match(nsh, /service\.stop/);
     assert.match(nsh, /service\.lock/);
