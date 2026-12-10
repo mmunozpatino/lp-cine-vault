@@ -308,14 +308,19 @@ async function pairDiscover({ onFound, isCancelled }) {
   return findAll(hosts, (host) => pairHelloAt(host, SCAN_TIMEOUT_MS), SCAN_CONCURRENCY, onFound, isCancelled);
 }
 
-/** Manda el pedido de permiso. Devuelve lo que hace falta para seguirlo, con el código de comprobación que la PC también muestra. */
+/**
+ * Manda el pedido de permiso en dos pasos (compromiso y revelación): primero solo el hash de la clave pública, y recién con la clave de
+ * la PC en mano se revela la propia. Devuelve lo que hace falta para seguirlo, con el código de comprobación que la PC también muestra.
+ */
 async function pairRequestStart(host, name) {
   const keys = await pairNewKeys();
-  const response = await rawRequest(host, '/api/pair/request', { method: 'POST', body: { name, pub: b64uEncode(keys.pubRaw) }, token: null });
+  const response = await rawRequest(host, '/api/pair/request', { method: 'POST', body: { name, commit: await pairCommit(keys.pubRaw) }, token: null });
   const json = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(json.error ?? 'La PC no aceptó el pedido');
   const pcPub = b64uDecode(json.pub);
   if (pcPub?.length !== 65 || pcPub[0] !== 4 || !/^[a-f0-9]{32}$/.test(json.requestId ?? '')) throw new Error('La PC respondió algo que no entiendo');
+  const revealed = await rawRequest(host, '/api/pair/request/' + json.requestId + '/reveal', { method: 'POST', body: { pub: b64uEncode(keys.pubRaw) }, token: null });
+  if (!revealed.ok) throw new Error('La PC no aceptó el pedido. Probá de nuevo.');
   const derived = await pairDeriveKeys(keys.privateKey, pcPub);
   return { host, requestId: json.requestId, code: await pairVerifyCode(keys.pubRaw, pcPub), ...derived };
 }

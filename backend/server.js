@@ -3598,6 +3598,8 @@ export function createApp(
     if (pairRequests && post && pathname === '/api/pair/request') return sendJson(res, ...pairRequests.request(await readJsonBody(req), req.socket.remoteAddress));
     const pairStatus = /^\/api\/pair\/request\/([a-f0-9]{32})\/status$/.exec(pathname);
     if (pairRequests && post && pairStatus) return sendJson(res, ...pairRequests.status(pairStatus[1], await readJsonBody(req)));
+    const pairReveal = /^\/api\/pair\/request\/([a-f0-9]{32})\/reveal$/.exec(pathname);
+    if (pairRequests && post && pairReveal) return sendJson(res, ...pairRequests.reveal(pairReveal[1], await readJsonBody(req)));
     if (pairRequests && (pathname === '/api/pair/requests' || pathname.startsWith('/api/pair/requests/'))) {
       if (!isLocal || origin === undefined) return sendJson(res, 403, { error: 'Solo desde la app de la PC' });
       if (pathname === '/api/pair/requests') {

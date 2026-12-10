@@ -9,12 +9,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { OPERATIONS } from '../backend/remote/handler.js';
-import { createPairRequests, pairCode, parsePublicKey, PAIR_LIMITS } from '../backend/pair-requests.js';
+import { commitOf, createPairRequests, pairCode, parsePublicKey, PAIR_LIMITS } from '../backend/pair-requests.js';
 import { cleanDeviceName, createApp, createAuth, listen } from '../backend/server.js';
 
 const read = (name) => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8');
 const phone = new Function(
-  `${read('protocol.js')}\n${read('remote-logic.js')}\n${read('pair-logic.js')}; return { hmacHex, findAll, remoteCallFor, b64uEncode, b64uDecode, parsePairHello, pairNewKeys, pairVerifyCode, formatPairCode, pairDeriveKeys, pairStatusProof, pairOpenResult };`,
+  `${read('protocol.js')}\n${read('remote-logic.js')}\n${read('pair-logic.js')}; return { pairCommit, hmacHex, findAll, remoteCallFor, b64uEncode, b64uDecode, parsePairHello, pairNewKeys, pairVerifyCode, formatPairCode, pairDeriveKeys, pairStatusProof, pairOpenResult };`,
 )();
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'lpcv2-pair-'));
@@ -35,8 +35,9 @@ function world({ limits } = {}) {
 /** El celular de verdad: pide permiso, calcula el código y las claves como lo hace la interfaz. */
 async function askAsPhone(pairing, { name = 'Celu', address = '192.0.2.10' } = {}) {
   const keys = await phone.pairNewKeys();
-  const [status, body] = pairing.request({ name, pub: phone.b64uEncode(keys.pubRaw) }, address);
+  const [status, body] = pairing.request({ name, commit: await phone.pairCommit(keys.pubRaw) }, address);
   if (status !== 200) return { status, body };
+  assert.equal(pairing.reveal(body.requestId, { pub: phone.b64uEncode(keys.pubRaw) })[0], 200);
   const pcPub = phone.b64uDecode(body.pub);
   const derived = await phone.pairDeriveKeys(keys.privateKey, pcPub);
   return { status, requestId: body.requestId, keys, pcPub, code: await phone.pairVerifyCode(keys.pubRaw, pcPub), ...derived };
@@ -226,17 +227,23 @@ describe('pedir permiso: límites', () => {
     assert.ok(shown.name.length <= 60);
     assert.ok(!/[\u0000-\u001f]/.test(shown.name));
     const bare = world();
-    assert.equal(bare.pairing.request({ pub: phone.b64uEncode((await phone.pairNewKeys()).pubRaw) }, '192.0.2.91')[0], 200);
+    const keys = await phone.pairNewKeys();
+    const [, made] = bare.pairing.request({ commit: await phone.pairCommit(keys.pubRaw) }, '192.0.2.91');
+    bare.pairing.reveal(made.requestId, { pub: phone.b64uEncode(keys.pubRaw) });
     assert.equal(bare.pairing.list().requests[0].name, 'Celular');
   });
 
-  it('valida la clave pública: raw y JWK sí; otra cosa, un punto fuera de la curva o un largo malo, no', async () => {
-    const { pairing } = world();
+  it('valida la clave pública al revelarla: raw y JWK sí; otra cosa, un punto fuera de la curva o un largo malo, no', async () => {
+    const { pairing } = world({ limits: { perIpMax: 100 } });
     const keys = await phone.pairNewKeys();
     const exported = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const jwk = await crypto.subtle.exportKey('jwk', exported.publicKey);
-    assert.equal(pairing.request({ name: 'raw', pub: phone.b64uEncode(keys.pubRaw) }, '192.0.2.101')[0], 200);
-    assert.equal(pairing.request({ name: 'jwk', pub: jwk }, '192.0.2.102')[0], 200);
+    const reveal = async (committedRaw, pub, address) => {
+      const [, made] = pairing.request({ name: 'x', commit: await phone.pairCommit(committedRaw) }, address);
+      return pairing.reveal(made.requestId, { pub });
+    };
+    assert.equal((await reveal(keys.pubRaw, phone.b64uEncode(keys.pubRaw), '192.0.2.101'))[0], 200);
+    assert.equal((await reveal(parsePublicKey(jwk), jwk, '192.0.2.102'))[0], 200);
     const wrongPoint = Buffer.from(keys.pubRaw);
     wrongPoint[40] ^= 0xff;
     const bad = [
@@ -255,9 +262,65 @@ describe('pedir permiso: límites', () => {
       { kty: 'EC', crv: 'P-256', x: jwk.x },
       { ...jwk, y: `${jwk.y.slice(0, -1)}!` },
     ];
-    for (const pub of bad) assert.equal(pairing.request({ name: 'x', pub }, '192.0.2.110')[0], 400, JSON.stringify(pub)?.slice(0, 40));
+    for (const pub of bad) assert.equal((await reveal(keys.pubRaw, pub, '192.0.2.110'))[0], 403, JSON.stringify(pub)?.slice(0, 40));
     assert.equal(parsePublicKey(jwk).length, 65);
     assert.equal(pairing.list().requests.length, 2, 'lo inválido no deja pedidos');
+    // El pedido sin compromiso válido ni siquiera se crea.
+    for (const commit of [undefined, '', 'corto', phone.b64uEncode(keys.pubRaw), 7]) assert.equal(pairing.request({ name: 'x', commit }, '192.0.2.111')[0], 400);
+  });
+});
+
+describe('pedir permiso: compromiso previo (commit y reveal)', () => {
+  it('el código real del celular sigue coincidiendo con el del servidor después del reveal', async () => {
+    const { pairing } = world();
+    const session = await askAsPhone(pairing);
+    assert.equal(pairing.list().requests[0].code, session.code);
+  });
+
+  it('un reveal con otra clave que la comprometida se rechaza y tira el pedido', async () => {
+    const { pairing, logs } = world();
+    const real = await phone.pairNewKeys();
+    const attacker = await phone.pairNewKeys();
+    const [, made] = pairing.request({ name: 'Celu', commit: await phone.pairCommit(real.pubRaw) }, '192.0.2.10');
+    const [status, body] = pairing.reveal(made.requestId, { pub: phone.b64uEncode(attacker.pubRaw) });
+    assert.equal(status, 403);
+    assert.equal(body.code, 'bad-reveal');
+    assert.deepEqual(pairing.list().requests, []);
+    // Ni siquiera con la clave correcta después: el pedido ya no existe.
+    assert.equal(pairing.reveal(made.requestId, { pub: phone.b64uEncode(real.pubRaw) })[0], 404);
+    assert.deepEqual(logs, [], 'nunca llegó a mostrarse');
+  });
+
+  it('un pedido sin reveal nunca aparece en la PC, ni se puede permitir, y se tira solo', async () => {
+    const { pairing, logs, tick } = world();
+    const keys = await phone.pairNewKeys();
+    const [, made] = pairing.request({ name: 'Fantasma', commit: await phone.pairCommit(keys.pubRaw) }, '192.0.2.10');
+    assert.deepEqual(pairing.list().requests, []);
+    assert.equal(pairing.allow(made.requestId)[0], 404, 'no se puede permitir lo que no se vio');
+    assert.equal(pairing.status(made.requestId, { proof: 'a'.repeat(64) })[0], 409, 'sin reveal no hay claves ni resultado');
+    tick(PAIR_LIMITS.revealMs + 1);
+    assert.equal(pairing.reveal(made.requestId, { pub: phone.b64uEncode(keys.pubRaw) })[0], 404, 'tarde: ya se tiró');
+    assert.deepEqual(pairing.list().requests, []);
+    assert.deepEqual(logs, []);
+  });
+
+  it('lo comprometido ocupa lugar (por IP y en total) hasta que se tira', async () => {
+    const { pairing, tick } = world();
+    const keys = await phone.pairNewKeys();
+    const commit = await phone.pairCommit(keys.pubRaw);
+    assert.equal(pairing.request({ commit }, '192.0.2.10')[0], 200);
+    assert.equal(pairing.request({ commit }, '192.0.2.10')[1].code, 'busy');
+    pairing.request({ commit }, '192.0.2.11');
+    pairing.request({ commit }, '192.0.2.12');
+    assert.equal(pairing.hello().accepting, false);
+    tick(PAIR_LIMITS.revealMs + 1);
+    assert.equal(pairing.hello().accepting, true);
+  });
+
+  it('el compromiso es el SHA-256 de la clave raw en base64url, igual en los dos lados', async () => {
+    const keys = await phone.pairNewKeys();
+    assert.equal(await phone.pairCommit(keys.pubRaw), commitOf(Buffer.from(keys.pubRaw)));
+    assert.match(commitOf(Buffer.from(keys.pubRaw)), /^[A-Za-z0-9_-]{43}$/);
   });
 });
 
@@ -396,6 +459,15 @@ describe('por HTTP', () => {
       req.end(body ? JSON.stringify(body) : undefined);
     });
   const app = { Origin: ORIGIN };
+  /** Pedir permiso por HTTP en los dos pasos (commit y reveal). */
+  async function httpAsk(host, name, headers = {}) {
+    const keys = await phone.pairNewKeys();
+    const created = await call(host, '/api/pair/request', { method: 'POST', headers, body: { name, commit: await phone.pairCommit(keys.pubRaw) } });
+    if (created.status !== 200) return { keys, created };
+    const revealed = await call(host, `/api/pair/request/${created.json.requestId}/reveal`, { method: 'POST', headers, body: { pub: phone.b64uEncode(keys.pubRaw) } });
+    assert.equal(revealed.status, 200);
+    return { keys, created };
+  }
 
   it('hello no filtra nada: ni nombre, ni usuario, ni versión, ni dispositivos', async () => {
     const response = await call(base, '/api/pair/hello');
@@ -410,8 +482,7 @@ describe('por HTTP', () => {
   });
 
   it('de punta a punta por HTTP: pedir, comparar el código, permitir desde la app de la PC y retirar la sesión', async () => {
-    const keys = await phone.pairNewKeys();
-    const created = await call(base, '/api/pair/request', { method: 'POST', body: { name: 'Celu HTTP', pub: phone.b64uEncode(keys.pubRaw) } });
+    const { keys, created } = await httpAsk(base, 'Celu HTTP');
     assert.equal(created.status, 200);
     assert.deepEqual(Object.keys(created.json).sort(), ['pub', 'requestId'], 'la PC no manda el código por la red');
     const pcPub = phone.b64uDecode(created.json.pub);
@@ -436,8 +507,7 @@ describe('por HTTP', () => {
   });
 
   it('listar, permitir y rechazar son solo de la app de la PC (con su Origin)', async () => {
-    const keys = await phone.pairNewKeys();
-    const created = await call(base, '/api/pair/request', { method: 'POST', body: { name: 'Otro', pub: phone.b64uEncode(keys.pubRaw) } });
+    const { created } = await httpAsk(base, 'Otro');
     assert.equal(created.status, 200);
     const id = created.json.requestId;
     // Desde la PC pero sin Origin (un programa cualquiera): no.
@@ -453,8 +523,7 @@ describe('por HTTP', () => {
   });
 
   it('desde la red local no se puede ver, permitir ni rechazar, aunque se mande el Origin de la app', { skip: !lanIp }, async () => {
-    const keys = await phone.pairNewKeys();
-    const created = await call(lan, '/api/pair/request', { method: 'POST', headers: app, body: { name: 'Desde la LAN', pub: phone.b64uEncode(keys.pubRaw) } });
+    const { created } = await httpAsk(lan, 'Desde la LAN', app);
     assert.equal(created.status, 200, 'pedir permiso sí se puede desde la red');
     const id = created.json.requestId;
     assert.equal((await call(lan, '/api/pair/requests', { headers: app })).status, 403);
@@ -492,7 +561,7 @@ describe('por HTTP', () => {
 
 describe('nada de esto sale por el relevo de Fuera de casa', () => {
   it('ni el celular lo manda ni la PC lo atiende', () => {
-    for (const [method, route] of [['GET', '/api/pair/hello'], ['POST', '/api/pair/request'], ['POST', '/api/pair/request/abc/status'], ['POST', '/api/session/renew'], ['GET', '/api/pair/requests']]) {
+    for (const [method, route] of [['GET', '/api/pair/hello'], ['POST', '/api/pair/request'], ['POST', '/api/pair/request/abc/status'], ['POST', '/api/pair/request/abc/reveal'], ['POST', '/api/session/renew'], ['GET', '/api/pair/requests']]) {
       assert.equal(phone.remoteCallFor(method, route, {}), null, route);
     }
     assert.ok(![...OPERATIONS].some((op) => /pair|session/.test(op)));

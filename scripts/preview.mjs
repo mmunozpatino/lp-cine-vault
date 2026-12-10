@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mergeOrders } from '../backend/orders-merge.js';
-import { createPairRequests } from '../backend/pair-requests.js';
+import { commitOf, createPairRequests } from '../backend/pair-requests.js';
 import { FAKE_SCENARIOS, runFakeEngine } from './fake-engine.mjs';
 
 const UI_DIR = fileURLToPath(new URL('../ui/', import.meta.url));
@@ -456,7 +456,8 @@ function freshPairing(name) {
   if (name === 'pairrequest') {
     const phone = createECDH('prime256v1');
     phone.generateKeys();
-    created.request({ name: 'Celular de ejemplo', pub: phone.getPublicKey().toString('base64url') }, '192.0.2.10');
+    const first = created.request({ name: 'Celular de ejemplo', commit: commitOf(phone.getPublicKey()) }, '192.0.2.10');
+    created.reveal(first[1].requestId, { pub: phone.getPublicKey().toString('base64url') });
   }
   return created;
 }
@@ -470,6 +471,8 @@ function handlePair(req, pathname, body) {
     if (answer[0] === 200 && scenario === 'pair') setTimeout(() => pairing.allow(answer[1].requestId), PAIR_AUTO_ALLOW_MS);
     return answer;
   }
+  const reveal = /^\/api\/pair\/request\/([a-f0-9]{32})\/reveal$/.exec(pathname);
+  if (reveal) return pairing.reveal(reveal[1], body);
   const status = /^\/api\/pair\/request\/([a-f0-9]{32})\/status$/.exec(pathname);
   if (status) return pairing.status(status[1], body);
   const decision = /^\/api\/pair\/requests\/([a-f0-9]{32})\/(allow|deny)$/.exec(pathname);

@@ -179,10 +179,16 @@ almacenamiento del celular, `lp-cine-vault-2:celular`: `{ deviceId, secret, toke
 2. **Pedir permiso** (red local, sin código previo), en `backend/pair-requests.js` (`createPairRequests`, con `auth` inyectado) y, del lado del
    celular, `ui/pair-logic.js` (WebCrypto). El HTTP de la red local no va cifrado, así que:
    - `GET /api/pair/hello` (sin sesión) -> `{ app: 'lp-cine-vault-2', v: 1, accepting }` y nada más (ni nombre, ni usuario, ni versión).
-   - `POST /api/pair/request { name, pub }`: `pub` = clave pública ECDH P-256 del celular (raw de 65 bytes en base64url, o JWK; se valida que el
-     punto esté en la curva). La PC genera su par y responde `{ requestId, pub }`. **Código de comprobación de 6 dígitos** = primeros 4 bytes
-     (big-endian) del SHA-256 de `'lpcv2-pair-code' + pubCelular + pubPC`, módulo 1.000.000; los dos lados lo calculan igual y la PC **no** lo manda por
-     la red. El celular muestra "Fijate que la PC muestre 123 456".
+   - **Compromiso previo (3 mensajes):** sin él, quien esté en el medio de la red podría probar claves hasta que los códigos de los dos lados
+     coincidan (un millón de intentos son segundos). Por eso:
+     1. `POST /api/pair/request { name, commit }`, con `commit` = SHA-256 de la clave pública raw del celular, en base64url (43 letras). La PC
+        guarda el commit, genera su par ECDH P-256 y responde `{ requestId, pub }` (clave pública de la PC). El pedido **todavía no se ve** en la PC.
+     2. `POST /api/pair/request/<id>/reveal { pub }`: `pub` = clave pública del celular (raw de 65 bytes en base64url, o JWK; se valida que el punto esté
+        en la curva). La PC comprueba `SHA-256(pub) === commit` en tiempo constante; con otra clave el pedido se tira (403 `bad-reveal`). Recién ahí
+        calcula el secreto y el **código de 6 dígitos** = primeros 4 bytes (big-endian) del SHA-256 de `'lpcv2-pair-code' + pubCelular + pubPC`, módulo
+        1.000.000, y el pedido pasa a verse en la app de la PC. La PC **no** manda el código por la red. Un pedido que no revela en 20 s se tira sin
+        mostrarse (y mientras tanto ocupa lugar en los límites). El celular muestra "Fijate que la PC muestre 123 456".
+     3. Lo demás sigue igual: `status` con prueba HMAC, `allow`/`deny` y resultado cifrado.
    - Claves: secreto ECDH -> HKDF-SHA256 (sal `lpcv2-pair-salt`, info `lpcv2-pair|proof` y `lpcv2-pair|seal`).
    - `POST /api/pair/request/<id>/status { proof }` cada 2 s, con `proof` = HMAC-SHA256 hex de `status|<id>` con la clave `proof`. Sin la prueba
      correcta: 403 (y a las 5 equivocadas el pedido se tira). Pendiente: `{ status: 'pending' }`. Permitido: `{ status: 'approved', iv, c }`, con
@@ -192,11 +198,8 @@ almacenamiento del celular, `lp-cine-vault-2:celular`: `{ deviceId, secret, toke
    - **Solo la app de la PC** (loopback + el mismo `Origin` que `/api/setup`): `GET /api/pair/requests` (`{ requests: [{ id, name, code, expiresAt }] }`) y
      `POST /api/pair/requests/<id>/allow|deny`. Nunca se aprueba solo; cerrar el diálogo cuenta como Rechazar.
    - **Límites:** 3 pendientes; cada pedido vence a los 2 minutos; 1 pendiente por IP y 5 pedidos por IP cada 10 minutos (429 `busy|too-many|full`).
-     Solo desde direcciones privadas o de Tailscale (el filtro de siempre de `createApp`) y nunca por el relevo (que atiende cinco operaciones de
+     Cuentan los pedidos comprometidos que todavía no revelaron. Solo desde direcciones privadas o de Tailscale (el filtro de siempre de `createApp`) y nunca por el relevo (que atiende cinco operaciones de
      pedidos). Nombres con `cleanDeviceName`. El registro solo dice `pedido de vinculación: creado|permitido|rechazado|vencido`.
-   - **Límite conocido:** un código de 6 dígitos sin compromiso previo no frena a un atacante que esté en el medio de la red local y pueda probar
-     claves durante los 2 minutos del pedido; lo que lo protege es que la persona solo permite un pedido que ella misma acaba de hacer y compara el
-     código. Si se quisiera más, el celular debería mandar primero un compromiso (hash de su clave) y revelarla después.
    - **PC:** `ui/pair-requests.js` consulta cada 2 s mientras haya pedidos (si no, vale la consulta de 15 s de `main.js`) y muestra el diálogo con
      Permitir y Rechazar. Con la ventana oculta en la bandeja, `electron/pair-notify.cjs` (proceso principal, cada 4 s y solo con la ventana
      oculta) muestra un aviso de Windows (sin el código) y, al tocarlo, abre la app en ese diálogo (`lp:pair-request`). Nunca abre la ventana por

@@ -26,6 +26,11 @@ async function pairNewKeys() {
   return { privateKey: pair.privateKey, pubRaw };
 }
 
+/** El compromiso con la clave pública: SHA-256 en base64url. Se manda primero; la clave se revela después, y la PC comprueba que sea esta. */
+async function pairCommit(pubRaw) {
+  return b64uEncode(new Uint8Array(await crypto.subtle.digest('SHA-256', pubRaw)));
+}
+
 /** El código de comprobación de 6 dígitos que sale de las dos claves públicas: "123456". Es el mismo que calcula la PC. */
 async function pairVerifyCode(phonePub, pcPub) {
   const label = pairBytes(PAIR_CODE_LABEL);
