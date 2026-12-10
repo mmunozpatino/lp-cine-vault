@@ -19,7 +19,11 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # En Windows, como la app: varias pruebas corren PowerShell y servicios de Windows simulados.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       # Sin la clave de firma no se publica nada: ni un APK sin firmar ni uno firmado con la clave de depuración, que
       # las celulares no podrían instalar encima. Falla acá, antes de compilar.
