@@ -158,7 +158,14 @@ describe('agent snapshot', () => {
     const url = 'http://127.0.0.1:8096/health';
     const hang = (init) =>
       new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('timeout'))));
-    const snapshot = await collectStatus(agentDeps({ overrides: { [url]: hang } }));
+    // AbortSignal.timeout does not keep Node alive: on Linux, with nothing else pending, the test would end before the timeout.
+    const keepAlive = setInterval(() => {}, 1000);
+    let snapshot;
+    try {
+      snapshot = await collectStatus(agentDeps({ overrides: { [url]: hang } }));
+    } finally {
+      clearInterval(keepAlive);
+    }
     assert.equal(snapshot.services.jellyfin, false);
     assert.equal(snapshot.services.radarr, true);
   });
