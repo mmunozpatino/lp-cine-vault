@@ -70,7 +70,7 @@ function showPairRequest(request) {
   const allow = button('Permitir', () => decide('allow'), 'primary');
   dialog.setBody(
     h('p', { class: 'pair-ask', text: '«' + request.name + '» quiere vincularse.' }),
-    h('div', { class: 'pair-box' }, h('span', { class: 'pair-code pair-code-big', text: 'Código ' + formatPairCode(request.code) })),
+    h('div', { class: 'pair-box' }, h('span', { class: 'muted', text: 'Código' }), h('span', { class: 'pair-code pair-code-big', text: formatPairCode(request.code) })),
     h('p', { class: 'muted', text: 'Fijate que el celular muestre el mismo código. Si no lo pediste vos o el código no coincide, tocá "Rechazar". Cerrar este cartel también rechaza el pedido.' }),
   );
   dialog.setActions(button('Rechazar', () => decide('deny')), allow);
