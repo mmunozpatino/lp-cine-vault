@@ -9,7 +9,7 @@ const SETTINGS_CARDS = [
   ['subtitulos', 'Subtítulos'],
   ['autocuidado', 'Autocuidado'],
   ['fuera', 'Fuera de casa'],
-  ['acceso', isMobile ? 'Contraseña y acceso' : 'Celular y acceso'],
+  ['acceso', isMobile ? 'Acceso a la PC' : 'Contraseña y acceso'],
 ];
 
 let settingsNodes = null;
@@ -398,8 +398,20 @@ function vpnNotice() {
   );
 }
 
+/** Las dos formas de vincular un celular, explicadas en la PC. */
+function pairingExplanation() {
+  return h(
+    'div',
+    { class: 'pair-explain' },
+    h('strong', { text: 'Dos formas de vincular un celular' }),
+    h('p', { class: 'muted', text: 'Con el QR: tocá "Vincular un celular" y, en el celular, elegí "Escanear el QR de la PC". El código sirve una sola vez y vence a los 10 minutos.' }),
+    h('p', { class: 'muted', text: 'Pidiendo permiso: en el celular, con el Wi-Fi de tu casa, elegí "Pedir permiso a la PC". Acá va a aparecer un cartel con el nombre del celular y un código de 6 números; si es el mismo que se ve en el celular, tocá "Permitir". Nunca se aprueba solo.' }),
+    h('p', { class: 'muted', text: 'Una vez vinculado, el celular entra solo, sin usuario ni contraseña. La contraseña de administrador se sigue pidiendo para lo delicado: borrar los archivos de un pedido, ver claves o quitar un dispositivo. Para sacar un celular, quitalo de la lista: se corta en el momento.' }),
+  );
+}
+
 function buildAccessCard() {
-  const node = h('section', { class: 'card settings-card', id: 'card-acceso' }, h('h2', { text: isMobile ? 'Contraseña y acceso' : 'Celular y acceso' }));
+  const node = h('section', { class: 'card settings-card', id: 'card-acceso' }, h('h2', { text: isMobile ? 'Acceso a la PC' : 'Contraseña y acceso' }));
   const adminLine = h('p', { class: 'muted' });
   node.refs = { adminLine };
   if (isMobile) {
@@ -411,11 +423,13 @@ function buildAccessCard() {
         await refresh({ force: true });
       }, 'Buscando…');
     });
-    const leave = button('Cerrar sesión', async () => {
-      await logout();
-      showLogin();
-    });
-    node.append(connection, h('div', { class: 'row' }, search, leave, button('Olvidar esta PC', confirmForget)), error, vpnNotice());
+    node.append(
+      connection,
+      h('p', { class: 'muted small-text', text: 'Este celular está vinculado con la PC: entra solo, sin usuario ni contraseña. Si la PC lo quita de su lista, hay que vincularlo de nuevo.' }),
+      h('div', { class: 'row' }, search, button('Olvidar esta PC', confirmForget)),
+      error,
+      vpnNotice(),
+    );
     node.refs.connection = connection;
     return node;
   }
@@ -423,7 +437,7 @@ function buildAccessCard() {
   const password = button('Cambiar contraseña', () => openPasswordDialog());
   const devices = h('div', { class: 'device-list' });
   const noDevices = h('p', { class: 'muted small-text', text: 'Todavía no hay celulares vinculados.' });
-  node.append(adminLine, h('div', { class: 'row' }, pair, password), h('span', { class: 'group-label', text: 'Celulares vinculados' }), devices, noDevices, vpnNotice());
+  node.append(adminLine, pairingExplanation(), h('div', { class: 'row' }, pair, password), h('span', { class: 'group-label', text: 'Celulares vinculados' }), devices, noDevices, vpnNotice());
   Object.assign(node.refs, { devices, noDevices });
   return node;
 }
@@ -455,7 +469,7 @@ function updateAccessCard(card) {
     return;
   }
   const admin = app.status?.admin;
-  setText(r.adminLine, admin?.user ? `Administrador: ${admin.user}. Con esta cuenta entran los celulares y se confirma lo delicado.` : '');
+  setText(r.adminLine, admin?.user ? `Administrador: ${admin.user}. Su contraseña se pide para confirmar lo delicado; los celulares vinculados no la necesitan.` : '');
   const devices = devicesData?.devices ?? [];
   syncList(r.devices, devices, (device) => device.id, createDevice, updateDevice);
   setHidden(r.noDevices, devices.length > 0 || !devicesData);
@@ -485,7 +499,7 @@ async function openPairDialog() {
     const copy = button('Copiar el código', () => copyText(copy, code, 'Código copiado'));
     dialog.setBody(
       h('div', { class: 'pair-box' }, qr, h('span', { class: 'pair-code', text: code })),
-      h('p', { text: 'En la app del celular, tocá "Escanear QR" o escribí el código. Sirve una sola vez y vence en 10 minutos.' }),
+      h('p', { text: 'En la app del celular, elegí "Escanear el QR de la PC" o escribí el código. Sirve una sola vez y vence en 10 minutos. El celular queda vinculado y entra solo.' }),
       address ? h('p', { class: 'muted', text: `Si el celular no encuentra la PC, usá la dirección ${address}${network?.tailscaleIp && network.tailscaleIp !== address ? ` o, por Tailscale, ${network.tailscaleIp}` : ''}.` }) : null,
       h('p', { class: 'muted', text: '¿Todavía no tenés la app en el celular? Bajá el APK e instalalo.' }),
       button('Bajar la app para Android', () => openInBrowser(APK_DOWNLOAD_URL)),
@@ -503,7 +517,7 @@ function openPasswordDialog() {
   const form = adminForm({
     user: app.status?.admin?.user ?? '',
     submitLabel: 'Guardar contraseña nueva',
-    confirmText: 'La anterior deja de valer y los celulares tienen que volver a iniciar sesión con la nueva.',
+    confirmText: 'La anterior deja de valer. Los celulares vinculados siguen entrando solos; para cortar uno, quitalo de la lista.',
     onDone: () => {
       dialog.close();
       refresh({ force: true });

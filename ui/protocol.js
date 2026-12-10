@@ -71,6 +71,28 @@ async function findFirst(hosts, test, concurrency) {
   return found;
 }
 
+/**
+ * Prueba todas, de a pocas, y avisa de cada una que dé algo apenas la encuentra (`onFound({ host, value })`). Devuelve las
+ * encontradas. `isCancelled` corta la búsqueda, por ejemplo si se cerró la pantalla.
+ */
+async function findAll(hosts, test, concurrency, onFound = () => {}, isCancelled = () => false) {
+  const pending = [...hosts];
+  const found = [];
+  const worker = async () => {
+    while (pending.length && !isCancelled()) {
+      const host = pending.shift();
+      const value = await test(host);
+      if (value && !isCancelled()) {
+        const item = { host, value };
+        found.push(item);
+        onFound(item);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  return found;
+}
+
 // Enlace que lleva el QR. La cámara del celular lo abre en la app; también lo lee "Escanear QR".
 const PAIR_LINK_PREFIX = 'lpcinevault2://emparejar';
 

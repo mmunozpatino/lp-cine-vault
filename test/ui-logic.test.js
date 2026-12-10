@@ -189,7 +189,7 @@ describe('estructura de la interfaz', () => {
   });
 
   it('los datos de afuera entran por textContent: nunca se arma HTML con ellos', () => {
-    for (const name of ['dom.js', 'view-home.js', 'view-pedir.js', 'view-orders.js', 'view-sources.js', 'view-settings.js', 'view-advanced.js', 'tools.js', 'gates.js', 'actions.js', 'update.js', 'main.js']) {
+    for (const name of ['dom.js', 'view-home.js', 'view-pedir.js', 'view-orders.js', 'view-sources.js', 'view-settings.js', 'view-advanced.js', 'tools.js', 'gates.js', 'actions.js', 'update.js', 'main.js', 'pair-logic.js', 'pair-requests.js']) {
       assert.doesNotMatch(read(name), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, name);
     }
   });

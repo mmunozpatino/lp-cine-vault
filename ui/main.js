@@ -150,8 +150,9 @@ async function doRefresh() {
   } catch (error) {
     hideSplash();
     if (error.unauthorized) {
+      // Sesión vencida o perdida: ya se intentó renovarla sola (conn.js). Si no se pudo, decide handleUnauthorized.
       app.reachable = true;
-      showLogin();
+      handleUnauthorized();
       return;
     }
     failures += 1;
@@ -194,13 +195,15 @@ async function doRefresh() {
     return;
   }
   const wantLibrary = Date.now() - app.libraryAt > LIBRARY_MS;
-  const [bot, service, control, library, orders, care] = await Promise.all([
+  const [bot, service, control, library, orders, care, pairRequests] = await Promise.all([
     fetchOptional('/api/bot'),
     fetchOptional('/api/service'),
     isMobile ? null : fetchOptional('/api/control'),
     wantLibrary ? fetchOptional('/api/library') : null,
     fetchOptional('/api/orders'),
     fetchOptional('/api/care'),
+    // Pedidos de vinculación (solo la app de la PC): si hay alguno, la PC pasa a consultar cada 2 segundos (pair-requests.js).
+    isMobile ? null : fetchOptional('/api/pair/requests'),
     // Fuentes se consulta solo estando en Fuentes; su pantalla se dibuja con lo que llegue.
     app.view === 'fuentes' ? loadSources() : null,
   ]);
@@ -218,6 +221,7 @@ async function doRefresh() {
   }
   hideSplash();
   renderAll();
+  if (!isMobile) applyPairRequests(pairRequests?.requests ?? []);
   if (app.view === 'ajustes') loadSettingsData().then(() => app.view === 'ajustes' && renderAll());
   if (!firstShown) {
     firstShown = true;
@@ -246,6 +250,8 @@ function start() {
   }, REFRESH_MS);
   applyRoute(false);
   // El menú de la bandeja (app de Windows) pide "Buscar actualizaciones": abre Ajustes y hace lo mismo que el botón.
+  // Una notificación de Windows sobre un pedido de vinculación (la ventana estaba oculta en la bandeja): se lo busca ya y se abre su diálogo.
+  window.lpDesktop?.onPairRequest?.(() => pollPairRequests());
   window.lpDesktop?.onCheckUpdates?.(() => {
     goTo('ajustes', null);
     setTimeout(() => settingsNodes?.version?.runCheck?.(), 400);

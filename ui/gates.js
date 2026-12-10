@@ -1,4 +1,4 @@
-// Pantallas que reemplazan a la app hasta que se resuelven: emparejar el celular, iniciar sesión, buscar la PC, crear el
+// Pantallas que reemplazan a la app hasta que se resuelven: vincular el celular (QR o pedir permiso), buscar la PC, crear el
 // administrador y elegir qué programas usar (el primer uso en la PC). Todas viven en #gate.
 
 function hideSplash() {
@@ -29,32 +29,46 @@ function closeGate() {
 
 const brandHeader = () => h('div', { class: 'gate-brand' }, reelLogo(48), h('strong', { text: 'LP Cine Vault 2.0' }));
 
-/** `prefill` viene del QR: código y, si lo trae, la dirección de la PC. */
-function showPairing(prefill = null) {
+/** Termina de vincular: el celular ya tiene su sesión y entra directo. Con una PC vieja que no la manda, queda el usuario y contraseña. */
+async function finishPairing() {
+  if (!mobile.token && !isPreview) {
+    showLogin();
+    return;
+  }
+  closeGate();
+  await refresh({ force: true });
+}
+
+/**
+ * "Vincular con la PC": dos caminos. `prefill` viene del QR (código y, si lo trae, la dirección de la PC); `notice` explica por qué
+ * se llegó acá (por ejemplo, la PC ya no reconoce al celular).
+ */
+function showPairing(prefill = null, notice = '') {
+  pairWait += 1; // cualquier espera de permiso anterior se corta
   const name = field('Nombre de este dispositivo', 'text', mobile.name ?? '');
   name.input.placeholder = 'Por ejemplo, Tablet del living';
   name.input.maxLength = 60;
   name.input.autocapitalize = 'sentences';
-  const code = field('Código', 'text', prefill?.code ?? '');
-  const host = field('Dirección de la PC (LAN o Tailscale)', 'text', prefill?.host ?? '');
+  const code = field('Código de la PC', 'text', prefill?.code ?? '');
+  const host = field('Dirección de la PC (opcional)', 'text', prefill?.host ?? '');
   host.input.placeholder = 'Vacío: la busca en el Wi-Fi';
-  const error = h('p', { class: 'form-error', role: 'alert' });
+  const error = h('p', { class: 'form-error', role: 'alert', text: notice });
   const pair = () =>
     runForm(submit, error, async () => {
       mobile.name = name.input.value.trim();
       saveMobile();
       await pairWithCode(code.input.value, host.input.value, name.input.value);
-      showLogin();
+      await finishPairing();
     }, 'Buscando la PC…');
-  const submit = button('Emparejar', pair, 'primary');
-  /** Con el código cargado, empareja solo si ya hay nombre; si no, lo pide. */
+  const submit = button('Vincular con el código', pair, 'primary');
+  /** Con el código cargado, vincula solo si ya hay nombre; si no, lo pide. */
   const pairWhenNamed = () => {
     if (name.input.value.trim()) return pair();
-    error.textContent = 'Código cargado. Poné un nombre para este dispositivo y tocá Emparejar.';
+    error.textContent = 'Código cargado. Poné un nombre para este dispositivo y tocá "Vincular con el código".';
     name.input.focus();
     return undefined;
   };
-  const scan = button('Escanear QR', async () => {
+  const scan = button('Escanear el QR de la PC', async () => {
     error.textContent = '';
     let text;
     try {
@@ -66,34 +80,149 @@ function showPairing(prefill = null) {
     if (text === null) return;
     const link = parsePairLink(text);
     if (!link) {
-      error.textContent = 'Ese QR no es para emparejar. Usá el que muestra la app de Windows.';
+      error.textContent = 'Ese QR no es para vincular. Usá el que muestra la app de la PC.';
       return;
     }
     code.input.value = link.code;
     host.input.value = link.host;
     await pairWhenNamed();
-  });
+  }, 'primary');
   scan.hidden = !canScanQr();
+
+  // Camino 2: pedir permiso. Busca PCs en la red de la casa y la persona decide en la PC.
+  const found = h('div', { class: 'pair-found' });
+  const searchState = h('p', { class: 'muted', role: 'status' });
+  const askError = h('p', { class: 'form-error', role: 'alert' });
+  const ask = (pcHost) => {
+    const wanted = name.input.value.trim();
+    if (!wanted) {
+      askError.textContent = 'Poné un nombre para este dispositivo, así la PC sabe quién pide.';
+      name.input.focus();
+      return undefined;
+    }
+    mobile.name = wanted;
+    saveMobile();
+    return askPermission(pcHost, wanted);
+  };
+  const addFound = ({ host: pcHost, value }) => {
+    const choose = button(value.accepting ? 'Pedir permiso a esta PC' : 'Tiene pedidos esperando', () => ask(pcHost), value.accepting ? 'primary' : '');
+    choose.disabled = !value.accepting;
+    found.append(h('div', { class: 'pair-pc' }, h('span', { class: 'pair-pc-name' }, h('strong', { text: 'PC con LP Cine Vault 2.0' }), h('small', { class: 'muted', text: pcHost })), choose));
+  };
+  const search = button('Buscar PCs en esta red', async () => {
+    askError.textContent = '';
+    found.replaceChildren();
+    const typed = normalizeHost(host.input.value);
+    await runForm(search, askError, async () => {
+      setText(searchState, 'Buscando PCs en el Wi-Fi…');
+      let count = 0;
+      if (typed) {
+        const hello = await pairHelloAt(typed, REQUEST_TIMEOUT_MS);
+        if (hello) {
+          addFound({ host: typed, value: hello });
+          count = 1;
+        }
+      } else {
+        count = (await pairDiscover({ onFound: (item) => (addFound(item), setText(searchState, 'Buscando PCs en el Wi-Fi…')), isCancelled: () => !found.isConnected })).length;
+      }
+      setText(searchState, count ? (count === 1 ? 'Encontré 1 PC.' : 'Encontré ' + count + ' PCs.') : 'No encontré ninguna PC. Revisá que el celular esté en el Wi-Fi de tu casa y que la PC esté prendida.');
+    }, 'Buscando…');
+    if (askError.textContent) setText(searchState, '');
+  });
+  name.input.addEventListener('input', () => {
+    askError.textContent = '';
+  });
+
+  const way = (title, ...children) => h('section', { class: 'pair-way' }, h('h2', { text: title }), ...children);
   showGate(
     brandHeader(),
-    h('h1', { text: 'Emparejar con la PC' }),
-    h('p', { class: 'muted', text: 'En la app de Windows, abrí Ajustes → "Vincular un celular". Escaneá el QR o escribí el código. Con el celu en el Wi-Fi de casa, la PC se busca sola.' }),
+    h('h1', { text: 'Vincular con la PC' }),
+    h('p', { class: 'muted', text: 'Elegí cómo querés vincular este dispositivo. Una vez vinculado entra solo: no hace falta usuario ni contraseña.' }),
     name.node,
-    code.node,
-    host.node,
-    h('div', { class: 'row' }, submit, scan),
-    error,
+    way(
+      'Escanear el QR de la PC',
+      h('p', { class: 'muted', text: 'En la app de la PC, abrí Ajustes → "Contraseña y acceso" → "Vincular un celular" y escaneá el QR. Si no podés escanear, escribí el código que aparece debajo.' }),
+      h('div', { class: 'row' }, scan),
+      code.node,
+      host.node,
+      h('div', { class: 'row' }, submit),
+      error,
+    ),
+    way(
+      'Pedir permiso a la PC',
+      h('p', { class: 'muted', text: 'Con el Wi-Fi de tu casa, el celular busca la PC y le pide permiso. En la PC vas a ver un código: tiene que ser el mismo que ves acá. Después tocás "Permitir" en la PC.' }),
+      h('div', { class: 'row' }, search),
+      searchState,
+      found,
+      askError,
+    ),
   );
   name.input.focus();
   if (prefill && !name.input.value.trim()) pairWhenNamed();
 }
 
-/** Lleva a emparejar con lo que trae el QR. No empareja solo: lo confirma la persona con el botón. */
+let pairWait = 0; // se suma cada vez que se empieza o se corta una espera, así la anterior sabe que ya no vale
+const PAIR_POLL_MS = 2000;
+const PAIR_WAIT_MS = 135000; // la PC deja el pedido 2 minutos; un poco más por si la red tarda
+
+/** Pide permiso a esa PC, muestra el código para comparar y espera la respuesta. */
+async function askPermission(pcHost, name) {
+  const mine = ++pairWait;
+  const alive = () => pairWait === mine;
+  const back = (message) => {
+    if (alive()) showPairing(null, message);
+  };
+  const waiting = h('p', { class: 'muted', role: 'status', text: 'Pidiendo permiso a la PC…' });
+  const cancel = button('Cancelar', () => back(''));
+  showGate(brandHeader(), h('h1', { text: 'Pidiendo permiso' }), waiting, h('div', { class: 'row' }, cancel));
+  let session;
+  try {
+    session = await pairRequestStart(pcHost, name);
+  } catch (problem) {
+    back(problem.message || 'No llegué a la PC. Probá de nuevo.');
+    return;
+  }
+  if (!alive()) return;
+  showGate(
+    brandHeader(),
+    h('h1', { text: 'Esperando a la PC' }),
+    h('p', { class: 'muted', text: 'Fijate que la PC muestre este código:' }),
+    h('div', { class: 'pair-box' }, h('span', { class: 'pair-code pair-code-big', text: formatPairCode(session.code) })),
+    h('p', { class: 'muted', text: 'Si coincide, tocá "Permitir" en la PC. Si no es el mismo, tocá "Rechazar" y cancelá acá: alguien más pudo haberse metido en el medio.' }),
+    h('p', { class: 'muted', role: 'status', text: 'Esperando que la PC te deje entrar…' }),
+    h('div', { class: 'row' }, button('Cancelar', () => back(''))),
+  );
+  const deadline = Date.now() + PAIR_WAIT_MS;
+  while (alive() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, PAIR_POLL_MS));
+    if (!alive()) return;
+    let outcome;
+    try {
+      outcome = await pairRequestPoll(session);
+    } catch {
+      back('La PC respondió algo que no se pudo leer. Probá de nuevo.');
+      return;
+    }
+    if (outcome === 'expired') {
+      back('La PC no dio el permiso o el pedido venció. Podés pedirlo de nuevo.');
+      return;
+    }
+    if (outcome !== 'pending') {
+      pairComplete(session, outcome, name);
+      pairWait += 1;
+      await finishPairing();
+      return;
+    }
+  }
+  back('Se acabó el tiempo sin respuesta de la PC. Podés pedirlo de nuevo.');
+}
+
+/** Lleva a vincular con lo que trae el QR. No vincula solo: lo confirma la persona con el botón. */
 async function handlePairLink() {
   const link = await takePairLink();
   if (!link) return false;
   if (mobile.deviceId) {
-    const again = await confirmDialog({ title: 'Emparejar de nuevo', text: 'Este dispositivo ya está emparejado con una PC. ¿Emparejarlo de nuevo con el código del QR?', confirmLabel: 'Emparejar de nuevo' });
+    const again = await confirmDialog({ title: 'Vincular de nuevo', text: 'Este dispositivo ya está vinculado con una PC. ¿Vincularlo de nuevo con el código del QR?', confirmLabel: 'Vincular de nuevo' });
     if (!again) return true;
     await logout();
     forgetPc();
@@ -102,6 +231,7 @@ async function handlePairLink() {
   return true;
 }
 
+/** Solo para una PC vieja, que todavía no deja entrar sin contraseña. En el uso normal no se ve. */
 function showLogin() {
   const user = field('Usuario');
   const password = field('Contraseña', 'password');
@@ -120,13 +250,35 @@ function showLogin() {
   showGate(
     brandHeader(),
     h('h1', { text: 'Iniciar sesión' }),
-    h('p', { class: 'muted', text: 'Usá el usuario y la contraseña de administrador que creaste en la app de Windows.' }),
+    h('p', { class: 'muted', text: 'Esta PC todavía no es de la última versión y pide usuario y contraseña. Usá los de administrador que creaste en la app de Windows. Al actualizar la PC, el celular entra solo.' }),
     user.node,
     password.node,
     h('div', { class: 'row' }, enter, button('Olvidar esta PC', confirmForget)),
     error,
   );
   user.input.focus();
+}
+
+/**
+ * Una consulta dio 401 y la sesión no se pudo renovar sola. La PC ya no reconoce al celular (lo quitaron): hay que vincularlo de nuevo.
+ * Una PC vieja (sin renovación) usa el login de siempre. Si fue solo la red, se vuelve a intentar con la próxima consulta.
+ */
+async function handleUnauthorized() {
+  const outcome = await renewSession();
+  if (outcome === 'ok') {
+    refresh({ force: true });
+    return;
+  }
+  hideSplash();
+  if (outcome === 'unknown' || outcome === 'none') {
+    forgetPc();
+    showPairing(null, 'La PC ya no reconoce este celular. Vinculalo de nuevo.');
+  } else if (outcome === 'unsupported') {
+    showLogin();
+  } else {
+    app.reachable = false;
+    renderAll();
+  }
 }
 
 function showSearch(message = '') {
@@ -152,25 +304,31 @@ function showSearch(message = '') {
 }
 
 async function confirmForget() {
-  const sure = await confirmDialog({ title: 'Olvidar esta PC', text: '¿Olvidar esta PC? Vas a tener que emparejar el celular de nuevo.', confirmLabel: 'Olvidar', danger: true });
+  const sure = await confirmDialog({ title: 'Olvidar esta PC', text: '¿Olvidar esta PC? Vas a tener que vincular el celular de nuevo.', confirmLabel: 'Olvidar', danger: true });
   if (!sure) return;
   forgetPc();
   showPairing();
 }
 
-function enterPanel() {
+async function enterPanel() {
   if (!mobile.token && !isPreview) {
-    showLogin();
-    return;
+    // Vinculado pero sin sesión (venció o se perdió): se pide una nueva demostrando el secreto, sin contraseña.
+    const outcome = await renewSession();
+    if (outcome === 'unsupported') return showLogin();
+    if (outcome === 'unknown' || outcome === 'none') {
+      forgetPc();
+      return showPairing(null, 'La PC ya no reconoce este celular. Vinculalo de nuevo.');
+    }
+    if (outcome !== 'ok') return showSearch('No pude confirmar este celular con la PC. Revisá la conexión y probá de nuevo.');
   }
   closeGate();
-  refresh({ force: true });
+  return refresh({ force: true });
 }
 
 async function startMobile() {
   if (isPreview) {
     const gate = pageParams.get('gate');
-    if (gate === 'pairing') return showPairing();
+    if (gate === 'pairing' || pageParams.get('scenario') === 'pair') return showPairing();
     if (gate === 'login') return showLogin();
     if (gate === 'search') return showSearch();
     await seedPreviewRemote();

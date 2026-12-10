@@ -149,7 +149,7 @@ Pantallas: **Inicio**, **Pedir**, **Pedidos**, **Fuentes** y **Ajustes** (menú 
 más **Ajustes avanzados** (solo PC, `#avanzados`, se entra desde Ajustes). Todo en español.
 
 - **Sin paso de armado:** scripts clásicos que comparten globales, cargados en este orden desde `index.html`: `dom`, `protocol`, `qr`,
-  `logic`, `remote-logic`, `conn`, `remote`, `state`, `actions`, `gates`, `update`, `tools`, `view-home`, `view-pedir`, `view-orders`, `view-sources`, `view-settings`, `view-advanced`, `main`.
+  `logic`, `remote-logic`, `pair-logic`, `conn`, `remote`, `state`, `actions`, `gates`, `update`, `tools`, `view-home`, `view-pedir`, `view-orders`, `view-sources`, `view-settings`, `view-advanced`, `pair-requests`, `main`.
   Un nombre global repetido entre archivos rompe todo el script (`Identifier ... has already been declared`): al agregar uno, buscarlo.
 - **`logic.js`:** las reglas puras, sin DOM ni red, y lo único que prueban los tests de la interfaz (`test/ui.test.js`, `test/ui-logic.test.js`
   y `test/features.test.js` lo cargan como texto). El semáforo de Inicio es `homeStatus` (verde "Todo anda", amarillo con el problema y
@@ -164,9 +164,55 @@ más **Ajustes avanzados** (solo PC, `#avanzados`, se entra desde Ajustes). Todo
   (`lp:start-service`, solo app instalada) y el celular vuelve a buscar la PC.
 - **Primer uso:** sin elección guardada, el asistente de programas; sin administrador, crearlo. Solo en la PC.
 - **Vista previa (`npm run preview`, `scripts/preview.mjs`):** sirve `ui/` y un servicio **simulado** en `127.0.0.1:8899`, con datos
-  inventados y sin tocar nada real. Escenarios: `?scenario=ok|problem|down|stopped|firstrun|searchdown|sourcesdown|nosources`, y `&mobile=1` para el celular. Abrir el index con
+  inventados y sin tocar nada real. Escenarios: `?scenario=ok|problem|down|stopped|firstrun|searchdown|sourcesdown|nosources|pair|pairrequest`, y `&mobile=1` para el celular. `pairrequest` deja un pedido de vinculación esperando (diálogo de la PC; no vence en media hora); `pair&mobile=1` muestra la pantalla de vincular del celular y la PC simulada permite el pedido sola a los 8 segundos. El intercambio de claves y el código de 6 dígitos de la vista previa son los reales. Abrir el index con
   `?scenario` reinicia el estado. Contraseña de administrador de prueba: `demo1234`. Frenar y prender cambia datos en memoria.
   `.claude/launch.json` la declara como "preview". `scripts/` no entra al instalador.
+
+## Vincular el celular con la PC
+
+**Vincular alcanza:** el celular no pide usuario ni contraseña después. La contraseña de administrador sigue pidiéndose por acción (borrar los archivos de
+un pedido, ver claves, quitar un dispositivo, etc.), sin cambios. Dos caminos, los dos terminan igual (mismo formato en `auth.json` y en el
+almacenamiento del celular, `lp-cine-vault-2:celular`: `{ deviceId, secret, token, lastIp, tailscaleIp, subnets, name }`):
+
+1. **QR o código** (`/api/pair/start` y `/finish`, el código de 12 letras de un solo uso que crea la PC): `pairFinish` devuelve ahora también `token`
+   (sesión de 30 días, igual que `login`) y el celular entra directo.
+2. **Pedir permiso** (red local, sin código previo), en `backend/pair-requests.js` (`createPairRequests`, con `auth` inyectado) y, del lado del
+   celular, `ui/pair-logic.js` (WebCrypto). El HTTP de la red local no va cifrado, así que:
+   - `GET /api/pair/hello` (sin sesión) -> `{ app: 'lp-cine-vault-2', v: 1, accepting }` y nada más (ni nombre, ni usuario, ni versión).
+   - `POST /api/pair/request { name, pub }`: `pub` = clave pública ECDH P-256 del celular (raw de 65 bytes en base64url, o JWK; se valida que el
+     punto esté en la curva). La PC genera su par y responde `{ requestId, pub }`. **Código de comprobación de 6 dígitos** = primeros 4 bytes
+     (big-endian) del SHA-256 de `'lpcv2-pair-code' + pubCelular + pubPC`, módulo 1.000.000; los dos lados lo calculan igual y la PC **no** lo manda por
+     la red. El celular muestra "Fijate que la PC muestre 123 456".
+   - Claves: secreto ECDH -> HKDF-SHA256 (sal `lpcv2-pair-salt`, info `lpcv2-pair|proof` y `lpcv2-pair|seal`).
+   - `POST /api/pair/request/<id>/status { proof }` cada 2 s, con `proof` = HMAC-SHA256 hex de `status|<id>` con la clave `proof`. Sin la prueba
+     correcta: 403 (y a las 5 equivocadas el pedido se tira). Pendiente: `{ status: 'pending' }`. Permitido: `{ status: 'approved', iv, c }`, con
+     `c` = AES-256-GCM (clave `seal`, AAD `lpcv2-pair|<id>`) de `{ deviceId, secret, token }`. El dispositivo se da de alta (`auth.enroll`) recién
+     cuando el celular retira el resultado, y el resultado se puede volver a pedir durante 1 minuto (quien escuche la red solo ve texto cifrado y no puede
+     "gastarlo"). Rechazado y vencido son lo mismo desde afuera: 404 `expired`.
+   - **Solo la app de la PC** (loopback + el mismo `Origin` que `/api/setup`): `GET /api/pair/requests` (`{ requests: [{ id, name, code, expiresAt }] }`) y
+     `POST /api/pair/requests/<id>/allow|deny`. Nunca se aprueba solo; cerrar el diálogo cuenta como Rechazar.
+   - **Límites:** 3 pendientes; cada pedido vence a los 2 minutos; 1 pendiente por IP y 5 pedidos por IP cada 10 minutos (429 `busy|too-many|full`).
+     Solo desde direcciones privadas o de Tailscale (el filtro de siempre de `createApp`) y nunca por el relevo (que atiende cinco operaciones de
+     pedidos). Nombres con `cleanDeviceName`. El registro solo dice `pedido de vinculación: creado|permitido|rechazado|vencido`.
+   - **Límite conocido:** un código de 6 dígitos sin compromiso previo no frena a un atacante que esté en el medio de la red local y pueda probar
+     claves durante los 2 minutos del pedido; lo que lo protege es que la persona solo permite un pedido que ella misma acaba de hacer y compara el
+     código. Si se quisiera más, el celular debería mandar primero un compromiso (hash de su clave) y revelarla después.
+   - **PC:** `ui/pair-requests.js` consulta cada 2 s mientras haya pedidos (si no, vale la consulta de 15 s de `main.js`) y muestra el diálogo con
+     Permitir y Rechazar. Con la ventana oculta en la bandeja, `electron/pair-notify.cjs` (proceso principal, cada 4 s y solo con la ventana
+     oculta) muestra un aviso de Windows (sin el código) y, al tocarlo, abre la app en ese diálogo (`lp:pair-request`). Nunca abre la ventana por
+     su cuenta.
+
+**Sesión que no se vence:** si la de 30 días venció (o falta), el celular pide otra con desafío y respuesta, sin contraseña: `POST /api/session/challenge
+{ deviceId }` -> `{ challenge }` (de un solo uso, 1 minuto) y `POST /api/session/renew { deviceId, challenge, proof }` con `proof` = HMAC de
+`session|<challenge>` con el secreto del dispositivo (el secreto nunca viaja) -> `{ token }`. 5 fallos por dispositivo frenan 1 minuto. Dispositivo
+quitado en la PC: 403 `unknown-device` y ninguna sesión vale, como antes. Se guardan hasta 5 sesiones por dispositivo. `apiRequest` (`ui/conn.js`)
+renueva sola ante un 401 y repite el pedido una vez; si la PC ya no lo reconoce, el celular olvida la PC y muestra "Vincular con la PC". La pantalla
+de usuario y contraseña (`showLogin`) quedó solo para una PC vieja que no tiene la ruta (404). Cambiar la contraseña de administrador sigue cerrando las
+sesiones, pero los celulares vinculados las renuevan solos: para cortar a uno hay que quitarlo de la lista.
+
+**Pantallas:** celular, "Vincular con la PC" con "Escanear el QR de la PC" (o escribir el código) y "Pedir permiso a la PC" (busca PCs en la subred con
+`hello`, las muestra y espera la respuesta). PC, Ajustes -> "Contraseña y acceso" explica los dos caminos. **Tests:** `test/pair-request.test.js` (celular real
+contra PC real) y `test/pair-notify.test.js`.
 
 ## Pedir y Pedidos (etapa 2)
 

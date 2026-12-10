@@ -1,21 +1,22 @@
 // Vista previa de desarrollo de la interfaz: `npm run preview`. Sirve la carpeta ui/ y un servicio SIMULADO con datos inventados,
 // solo en 127.0.0.1 (puerto 8899). No toca ningún programa, ninguna carpeta del usuario ni internet; frenar o prender solo cambia
-// datos en memoria. Se abre con http://127.0.0.1:8899/?scenario=ok|problem|down|stopped|firstrun|searchdown|sourcesdown|nosources|care|remote|remote-off|remote-down y, para ver la versión del
+// datos en memoria. Se abre con http://127.0.0.1:8899/?scenario=ok|problem|down|stopped|firstrun|searchdown|sourcesdown|nosources|care|remote|remote-off|remote-down|pair|pairrequest y, para ver la versión del
 // celular, con &mobile=1. Abrir el index con ?scenario reinicia el escenario. No viaja en la app (la carpeta scripts/ queda fuera).
 
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createECDH, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mergeOrders } from '../backend/orders-merge.js';
+import { createPairRequests } from '../backend/pair-requests.js';
 import { FAKE_SCENARIOS, runFakeEngine } from './fake-engine.mjs';
 
 const UI_DIR = fileURLToPath(new URL('../ui/', import.meta.url));
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PREVIEW_PORT ?? 8899);
 const DEMO_PASSWORD = 'demo1234';
-const SCENARIOS = ['ok', 'problem', 'down', 'stopped', 'firstrun', 'searchdown', 'sourcesdown', 'nosources', 'care', 'remote', 'remote-off', 'remote-down'];
+const SCENARIOS = ['ok', 'problem', 'down', 'stopped', 'firstrun', 'searchdown', 'sourcesdown', 'nosources', 'care', 'remote', 'remote-off', 'remote-down', 'pair', 'pairrequest'];
 const CARE_IDS = ['jellyfin', 'radarr', 'sonarr', 'prowlarr', 'qbittorrent', 'bazarr'];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 
@@ -440,8 +441,45 @@ function handleCarePost(pathname, body) {
 let scenario = 'ok';
 let state = null;
 
+// "Pedir permiso": el intercambio de claves y el código de 6 dígitos son los reales (backend/pair-requests.js); solo se simula dar de alta
+// el dispositivo. `pair`: la PC "permite" sola a los 8 segundos, para ver el flujo del celular en una sola pestaña. `pairrequest`: la
+// PC ya tiene un pedido esperando y no lo contesta nadie hasta que se toque Permitir o Rechazar.
+const PAIR_AUTO_ALLOW_MS = 8000;
+let pairing = null;
+
+function freshPairing(name) {
+  const created = createPairRequests({
+    auth: { enroll: () => ({ deviceId: randomBytes(16).toString('hex'), secret: randomBytes(32).toString('hex'), token: randomBytes(32).toString('hex') }) },
+    cleanName: (value) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60) : ''),
+    limits: { perIpMax: 1000, ttlMs: name === 'pairrequest' ? 30 * 60 * 1000 : 2 * 60 * 1000 },
+  });
+  if (name === 'pairrequest') {
+    const phone = createECDH('prime256v1');
+    phone.generateKeys();
+    created.request({ name: 'Celular de ejemplo', pub: phone.getPublicKey().toString('base64url') }, '192.0.2.10');
+  }
+  return created;
+}
+
+function handlePair(req, pathname, body) {
+  if (req.method === 'GET' && pathname === '/api/pair/hello') return [200, pairing.hello()];
+  if (req.method === 'GET' && pathname === '/api/pair/requests') return [200, pairing.list()];
+  if (req.method !== 'POST') return null;
+  if (pathname === '/api/pair/request') {
+    const answer = pairing.request(body, req.socket.remoteAddress);
+    if (answer[0] === 200 && scenario === 'pair') setTimeout(() => pairing.allow(answer[1].requestId), PAIR_AUTO_ALLOW_MS);
+    return answer;
+  }
+  const status = /^\/api\/pair\/request\/([a-f0-9]{32})\/status$/.exec(pathname);
+  if (status) return pairing.status(status[1], body);
+  const decision = /^\/api\/pair\/requests\/([a-f0-9]{32})\/(allow|deny)$/.exec(pathname);
+  if (decision) return decision[2] === 'allow' ? pairing.allow(decision[1]) : pairing.deny(decision[1]);
+  return null;
+}
+
 function reset(name) {
   scenario = SCENARIOS.includes(name) ? name : 'ok';
+  pairing = freshPairing(scenario);
   state = {
     parts: freshParts(),
     paused: false,
@@ -602,6 +640,10 @@ async function handleApi(req, res, pathname) {
   const body = post ? await readBody(req) : {};
   if (scenario === 'down' || state.away) return send(res, 503, { error: 'El servicio no responde' });
   if (pathname.startsWith('/api/remote/')) return send(res, ...handleRemoteSettings(pathname, body, `http://${req.headers.host ?? `${HOST}:${PORT}`}`));
+  if (pathname.startsWith('/api/pair/')) {
+    const answer = handlePair(req, pathname, body);
+    return answer ? send(res, ...answer) : send(res, 404, { error: 'No existe' });
+  }
   if (!post) {
     if (pathname === '/api/status') return send(res, 200, statusBody());
     if (pathname === '/api/bot') return send(res, 200, botBody());

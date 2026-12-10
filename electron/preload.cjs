@@ -20,6 +20,12 @@ contextBridge.exposeInMainWorld('lpDesktop', {
     ipcRenderer.on('lp:check-updates', listener);
     return () => ipcRenderer.removeListener('lp:check-updates', listener);
   },
+  /** Tocaron el aviso de Windows de un pedido de vinculación: la interfaz lo busca y abre su diálogo. Devuelve cómo dejar de escuchar. */
+  onPairRequest(callback) {
+    const listener = () => callback();
+    ipcRenderer.on('lp:pair-request', listener);
+    return () => ipcRenderer.removeListener('lp:pair-request', listener);
+  },
   /** Abre el desinstalador de Windows (pregunta antes de tocar nada). La ruta la fija la app, no la interfaz. */
   async uninstall() {
     const result = await ipcRenderer.invoke('lp:uninstall');

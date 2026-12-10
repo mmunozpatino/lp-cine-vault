@@ -232,6 +232,16 @@ img { max-width: 100%; }
 .pair-box { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .pair-code { font-size: 26px; font-weight: 700; letter-spacing: 0.12em; font-family: Consolas, monospace; }
 .pair-qr { background: #fff; padding: 10px; border-radius: 10px; }
+.pair-code-big { font-size: 40px; letter-spacing: 0.18em; text-align: center; }
+.pair-ask { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.pair-way { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; border: 1px solid var(--border-soft); }
+.pair-way h2 { font-size: 16px; }
+.pair-found { display: flex; flex-direction: column; gap: 8px; }
+.pair-found:empty { display: none; }
+.pair-pc { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pair-pc-name { display: flex; flex-direction: column; gap: 2px; }
+.pair-explain { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-soft); }
+.pair-explain p { font-size: 14px; }
 
 /* Ajustes avanzados */
 .svc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: stretch; }

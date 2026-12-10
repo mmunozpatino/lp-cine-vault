@@ -19,6 +19,7 @@ import { createSharedConfigReader } from './bot/shared-config.js';
 import { readOwnConfig } from './own-config.js';
 import { createControl, KEY_IDS, readControlState } from './control.js';
 import { createOrders } from './orders.js';
+import { createPairRequests } from './pair-requests.js';
 import { createArrClient, createProfiles, createSearch } from './orders-search.js';
 import { createProwlarrClient, createSources } from './sources.js';
 import { createServerInfo } from './server-info.js';
@@ -1644,12 +1645,16 @@ function sameBytes(a, b) {
 const isNonce = (value) => typeof value === 'string' && /^[a-f0-9]{32,64}$/.test(value);
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSIONS_PER_DEVICE = 5;
+const CHALLENGE_MS = 60 * 1000;
+const MAX_CHALLENGES = 200;
 const PAIRING_MS = 10 * 60 * 1000;
 const PAIRING_MAX_FAILURES = 5;
 const PAIRING_MAX_STARTS = 20;
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_LOCK_MS = 60 * 1000;
-const ADMIN_MISSING = 'Todavía no hay administrador de LP Cine Vault 2.0: configuralo en la app de la PC.';
+const UNKNOWN_DEVICE = { code: 'unknown-device', error: 'Este celular no está vinculado con la PC' };
+const ADMIN_MISSING ='Todavía no hay administrador de LP Cine Vault 2.0: configuralo en la app de la PC.';
 /** Nombre que se muestra de un dispositivo: sin caracteres de control y de hasta 60 letras. */
 export function cleanDeviceName(name) {
   return typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
@@ -1673,6 +1678,7 @@ export function createAuth({ file = AUTH_FILE, now = Date.now } = {}) {
   }
   let pairing = null;
   const loginFailures = new Map();
+  const challenges = new Map(); // desafío -> { deviceId, expires }: para renovar la sesión sin contraseña
 
   function save() {
     mkdirSync(path.dirname(file), { recursive: true });
@@ -1704,6 +1710,33 @@ export function createAuth({ file = AUTH_FILE, now = Date.now } = {}) {
   function failPairing() {
     pairing.failures += 1;
     if (pairing.failures >= PAIRING_MAX_FAILURES) pairing = null;
+  }
+
+  /** Una sesión nueva de 30 días para un dispositivo (se guardan hasta 5 por dispositivo). Guarda el archivo. */
+  function issueSession(deviceId) {
+    const token = randomBytes(32).toString('hex');
+    data.sessions = data.sessions.filter((session) => now() < session.expires);
+    data.sessions.push({ tokenHash: sha256(token), deviceId, expires: now() + SESSION_MS });
+    const own = data.sessions.filter((session) => session.deviceId === deviceId);
+    if (own.length > SESSIONS_PER_DEVICE) {
+      const drop = new Set(own.slice(0, own.length - SESSIONS_PER_DEVICE));
+      data.sessions = data.sessions.filter((session) => !drop.has(session));
+    }
+    save();
+    return token;
+  }
+
+  /** Da de alta un dispositivo vinculado, con su secreto y su primera sesión. Lo usan el QR y el pedido de permiso. */
+  function enrollDevice(name) {
+    const device = {
+      id: randomBytes(16).toString('hex'),
+      name: cleanDeviceName(name) || 'Celular',
+      secret: randomBytes(32).toString('hex'),
+      createdAt: new Date(now()).toISOString(),
+    };
+    data.devices.push(device);
+    const token = issueSession(device.id);
+    return { deviceId: device.id, secret: device.secret, token };
   }
 
   return {
@@ -1739,7 +1772,7 @@ export function createAuth({ file = AUTH_FILE, now = Date.now } = {}) {
       save();
       const message = created
         ? `Listo: ${data.user} es el administrador de LP Cine Vault 2.0.`
-        : `Contraseña restablecida para ${data.user}.${closed ? ' Los celulares y tablets tienen que volver a iniciar sesión.' : ''}`;
+        : `Contraseña restablecida para ${data.user}.${closed ? ' Los celulares vinculados vuelven a entrar solos; para cortar uno, quitalo de la lista.' : ''}`;
       return [200, { ok: true, created, message }];
     },
 
@@ -1777,19 +1810,54 @@ export function createAuth({ file = AUTH_FILE, now = Date.now } = {}) {
         failPairing();
         return [403, { error: 'El código no coincide' }];
       }
-      const secretBytes = randomBytes(32);
       const key = hmac(pairing.code, `seal|${nonces}`);
-      const sealedSecret = Buffer.from(secretBytes.map((byte, index) => byte ^ key[index])).toString('hex');
-      const device = {
-        id: randomBytes(16).toString('hex'),
-        name: cleanDeviceName(name) || 'Celular',
-        secret: secretBytes.toString('hex'),
-        createdAt: new Date(now()).toISOString(),
-      };
-      data.devices.push(device);
+      const { deviceId, secret, token } = enrollDevice(name);
+      const sealedSecret = Buffer.from(Buffer.from(secret, 'hex').map((byte, index) => byte ^ key[index])).toString('hex');
       pairing = null;
-      save();
-      return [200, { deviceId: device.id, sealedSecret }];
+      // Vincular alcanza: el celular queda con sesión y entra directo, sin usuario ni contraseña.
+      return [200, { deviceId, sealedSecret, token }];
+    },
+
+    /** Da de alta un celular que la PC permitió a mano (pedido de permiso). Devuelve { deviceId, secret, token }; nunca sale por HTTP en claro. */
+    enroll(name) {
+      return enrollDevice(name);
+    },
+
+    /**
+     * Sesión nueva sin contraseña para un celular vinculado, en dos pasos: la PC da un desafío al azar y el celular lo responde
+     * con una prueba hecha con su secreto (el secreto nunca viaja). Quitar el dispositivo en la PC lo corta todo.
+     */
+    sessionChallenge({ deviceId } = {}) {
+      if (typeof deviceId !== 'string' || !data.devices.some((device) => device.id === deviceId)) return [403, UNKNOWN_DEVICE];
+      const blocked = lockedFor(`renew:${deviceId}`);
+      if (blocked) return blocked;
+      for (const [challenge, entry] of challenges) if (now() >= entry.expires) challenges.delete(challenge);
+      while (challenges.size >= MAX_CHALLENGES) challenges.delete(challenges.keys().next().value);
+      const challenge = randomBytes(24).toString('hex');
+      challenges.set(challenge, { deviceId, expires: now() + CHALLENGE_MS });
+      return [200, { challenge }];
+    },
+
+    sessionRenew({ deviceId, challenge, proof } = {}) {
+      const device = typeof deviceId === 'string' ? data.devices.find((candidate) => candidate.id === deviceId) : null;
+      if (!device) return [403, UNKNOWN_DEVICE];
+      const key = `renew:${deviceId}`;
+      const blocked = lockedFor(key);
+      if (blocked) return blocked;
+      const entry = typeof challenge === 'string' ? challenges.get(challenge) : null;
+      if (entry) challenges.delete(challenge); // de un solo uso
+      const good =
+        Boolean(entry) &&
+        entry.deviceId === deviceId &&
+        now() < entry.expires &&
+        typeof proof === 'string' &&
+        sameBytes(proof, hmac(device.secret, `session|${challenge}`).toString('hex'));
+      if (!good) {
+        const [status, body] = failed(key, 'No se pudo comprobar este celular.');
+        return status === 429 ? [status, body] : [403, { code: 'bad-proof', error: 'No se pudo comprobar este celular.' }];
+      }
+      loginFailures.delete(key);
+      return [200, { token: issueSession(deviceId) }];
     },
 
     /** Con esto la app comprueba que habla con su PC, antes de mandar nada. También sirve para buscarla. */
@@ -1817,11 +1885,7 @@ export function createAuth({ file = AUTH_FILE, now = Date.now } = {}) {
         sameBytes(hashPassword(password, data.salt), data.hash);
       if (!good) return failed(deviceId, 'Usuario o contraseña incorrectos.');
       loginFailures.delete(deviceId);
-      const token = randomBytes(32).toString('hex');
-      data.sessions = data.sessions.filter((session) => now() < session.expires);
-      data.sessions.push({ tokenHash: sha256(token), deviceId, expires: now() + SESSION_MS });
-      save();
-      return [200, { token }];
+      return [200, { token: issueSession(deviceId) }];
     },
 
     /**
@@ -3497,6 +3561,7 @@ export function createApp(
     sources = null,
     care = null,
     remote = null,
+    pairRequests = null,
   },
 ) {
   let inFlight = null;
@@ -3523,6 +3588,33 @@ export function createApp(
     if (auth && post && pathname === '/api/pair/finish') return sendJson(res, ...auth.pairFinish(await readJsonBody(req)));
     if (auth && post && pathname === '/api/identify') return sendJson(res, ...auth.identify(await readJsonBody(req)));
     if (auth && post && pathname === '/api/login') return sendJson(res, ...auth.login(await readJsonBody(req)));
+    // Un celular ya vinculado pide una sesión nueva demostrando su secreto (desafío y respuesta), sin contraseña.
+    if (auth && post && pathname === '/api/session/challenge') return sendJson(res, ...auth.sessionChallenge(await readJsonBody(req)));
+    if (auth && post && pathname === '/api/session/renew') return sendJson(res, ...auth.sessionRenew(await readJsonBody(req)));
+
+    // "Pedir permiso" desde la red local. Sin sesión, solo desde direcciones privadas o de Tailscale (el filtro de arriba) y nunca por el
+    // relevo de Fuera de casa, que solo atiende cinco operaciones de pedidos. Responder o decidir un pedido es solo de la app de la PC.
+    if (pairRequests && req.method === 'GET' && pathname === '/api/pair/hello') return sendJson(res, 200, pairRequests.hello());
+    if (pairRequests && post && pathname === '/api/pair/request') return sendJson(res, ...pairRequests.request(await readJsonBody(req), req.socket.remoteAddress));
+    const pairStatus = /^\/api\/pair\/request\/([a-f0-9]{32})\/status$/.exec(pathname);
+    if (pairRequests && post && pairStatus) return sendJson(res, ...pairRequests.status(pairStatus[1], await readJsonBody(req)));
+    if (pairRequests && (pathname === '/api/pair/requests' || pathname.startsWith('/api/pair/requests/'))) {
+      if (!isLocal || origin === undefined) return sendJson(res, 403, { error: 'Solo desde la app de la PC' });
+      if (pathname === '/api/pair/requests') {
+        if (req.method !== 'GET') {
+          res.setHeader('Allow', 'GET');
+          return sendJson(res, 405, { error: 'Solo GET' });
+        }
+        return sendJson(res, 200, pairRequests.list());
+      }
+      const decision = /^\/api\/pair\/requests\/([a-f0-9]{32})\/(allow|deny)$/.exec(pathname);
+      if (!decision) return sendJson(res, 404, { error: 'No existe' });
+      if (!post) {
+        res.setHeader('Allow', 'POST');
+        return sendJson(res, 405, { error: 'Solo POST' });
+      }
+      return sendJson(res, ...(decision[2] === 'allow' ? pairRequests.allow(decision[1]) : pairRequests.deny(decision[1])));
+    }
 
     // La configuración de login y dispositivos solo se toca desde la app de esta PC.
     if (auth && pathname.startsWith('/api/setup')) {
@@ -4072,13 +4164,15 @@ export function createDefaultServer({ service = null, bot = null, ordering = nul
     botExe: DEFAULT_CONFIG.botExe,
   });
   shared.isControlBusy = () => control.isBusy();
+  auth ??= createAuth();
   return createApp(collect, {
+    pairRequests: createPairRequests({ auth, cleanName: cleanDeviceName, log }),
     allowedOrigins: ALLOWED_ORIGINS,
     act: control.act,
     control,
     serverInfo: createServerInfo({ get: (id, pathname) => readFromProgram(DEFAULT_CONFIG, id, pathname), features: features.read }),
     updates,
-    auth: auth ?? createAuth(),
+    auth,
     downloads: createDownloadControl(DEFAULT_CONFIG),
     requests: createRequestRemover(DEFAULT_CONFIG, { features: features.read, inProcess: bot, localOrders: ordering?.orders ?? null }),
     imports: createImporter(DEFAULT_CONFIG),

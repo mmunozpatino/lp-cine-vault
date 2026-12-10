@@ -2,7 +2,8 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { app, BrowserWindow, ipcMain, Menu, nativeImage, net, protocol, shell, Tray } = require('electron');
+const http = require('node:http');
+const { app, BrowserWindow, ipcMain, Menu, nativeImage, net, Notification, protocol, shell, Tray } = require('electron');
 const { startBackend, stopBackend } = require('./backend.cjs');
 const { isReleaseUrl, isSeerrUrl, isServiceUrl } = require('./seerr-url.cjs');
 const { closeAction, isHiddenStart, loginItemSettings } = require('./startup.cjs');
@@ -11,6 +12,7 @@ const paths = require('../backend/paths.cjs');
 const { runHeadless, engineScriptPath } = require('./engine.cjs');
 const { needsSetup, parseLaunch, startupMode } = require('./launch.cjs');
 const { createSetupWindows } = require('./setup.cjs');
+const { createPairNotifier, notificationText } = require('./pair-notify.cjs');
 
 // La interfaz se sirve como app://lp-cine-vault-2, el único origen que acepta el backend. No se marca
 // como `secure`: la app va a pedirle datos por HTTP a la IP de LAN, y un origen seguro lo bloquearía.
@@ -178,6 +180,55 @@ function checkUpdatesFromTray() {
   else send();
 }
 
+// --- Pedidos de vinculación de un celular ("Pedir permiso") ---
+// Con la ventana a la vista, la interfaz muestra sola el diálogo. Con la ventana oculta en la bandeja, el proceso principal mira los
+// pedidos cada pocos segundos y muestra un aviso de Windows; al tocarlo se abre la app en ese diálogo. Nunca se abre sola ni aprueba.
+
+/** Los pedidos esperando, que el servicio da solo a la app de esta PC (mismo Origin que /api/setup). */
+function fetchPairRequests() {
+  return new Promise((resolve) => {
+    const request = http.request(
+      { host: '127.0.0.1', port: paths.servicePort(), path: '/api/pair/requests', method: 'GET', headers: { Origin: `app://${APP_HOST}` }, timeout: 3000 },
+      (response) => {
+        let text = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk) => {
+          if (text.length < 65536) text += chunk;
+        });
+        response.on('end', () => {
+          try {
+            resolve(response.statusCode === 200 ? JSON.parse(text).requests ?? [] : []);
+          } catch {
+            resolve([]);
+          }
+        });
+      },
+    );
+    request.on('timeout', () => request.destroy());
+    request.on('error', () => resolve([]));
+    request.end();
+  });
+}
+
+const pairNotifier = createPairNotifier({
+  fetchRequests: fetchPairRequests,
+  isWindowShown: () => Boolean(mainWindow && mainWindow.isVisible() && !mainWindow.isMinimized()),
+  show: (request) => {
+    if (!Notification.isSupported()) return;
+    const notification = new Notification({ ...notificationText(request), icon: ICON_PATH });
+    notification.on('click', openPairRequestsFromNotice);
+    notification.show();
+  },
+});
+
+/** Al tocar el aviso: muestra la ventana y le pide a la interfaz que busque el pedido y abra su diálogo. */
+function openPairRequestsFromNotice() {
+  showMainWindow();
+  const send = () => mainWindow?.webContents.send('lp:pair-request');
+  if (mainWindow?.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', () => setTimeout(send, 500));
+  else send();
+}
+
 /** La versión de esta app, de build-info.json. Sin ese archivo es de desarrollo. */
 function currentVersion() {
   try {
@@ -276,6 +327,7 @@ function startApp({ hidden, hash = '' }) {
   }
   createTray();
   createMainWindow({ hidden, hash });
+  pairNotifier.start();
 }
 
 /** Terminó el asistente: el panel en Fuentes si lo pidió, y recién ahí se arranca todo. */

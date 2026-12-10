@@ -78,19 +78,68 @@ class BackendError extends Error {
   }
 }
 
-function apiRequest(host, path, { method = 'GET', body, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
-  // Fuera de casa (remote.js) no hay dirección de la PC: lo que se pide sin una pasa por el relevo, y solo si es una de las cinco
-  // operaciones del contrato. Las pruebas de red con una IP concreta (buscar la PC) siguen yendo por la red local.
-  if (remoteMode && !host) return remoteFetch(path, { method, body });
+/** El pedido tal cual, con la sesión del celular si la hay. `token: null` lo manda sin sesión. */
+function rawRequest(host, path, { method = 'GET', body, timeoutMs = REQUEST_TIMEOUT_MS, token = mobile.token } = {}) {
   const headers = {};
   if (body) headers['Content-Type'] = 'application/json';
-  if (isMobile && mobile.token) headers.Authorization = 'Bearer ' + mobile.token;
+  if (isMobile && token) headers.Authorization = 'Bearer ' + token;
   return fetch(addressOf(BACKEND_PORT, host) + path, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(timeoutMs),
   });
+}
+
+// Rutas que no llevan sesión: si una de estas da 401 no tiene sentido renovarla.
+const NO_RENEW_PATHS = ['/api/session/', '/api/login', '/api/identify', '/api/pair/'];
+
+async function apiRequest(host, path, options = {}) {
+  // Fuera de casa (remote.js) no hay dirección de la PC: lo que se pide sin una pasa por el relevo, y solo si es una de las cinco
+  // operaciones del contrato. Las pruebas de red con una IP concreta (buscar la PC) siguen yendo por la red local.
+  if (remoteMode && !host) return remoteFetch(path, { method: options.method, body: options.body });
+  const response = await rawRequest(host, path, options);
+  // Sesión vencida en un celular vinculado: pide una nueva demostrando su secreto, sin contraseña, y repite el pedido una vez.
+  if (response.status !== 401 || !isMobile || !mobile.deviceId || !mobile.secret || NO_RENEW_PATHS.some((prefix) => path.startsWith(prefix))) return response;
+  if ((await renewSession(host)) !== 'ok') return response;
+  return rawRequest(host, path, options);
+}
+
+/** Cómo salió la última renovación de sesión: 'ok', 'unknown' (la PC ya no lo conoce), 'unsupported' (PC vieja), 'failed' o 'none'. */
+let lastRenewal = 'none';
+let renewing = null;
+
+function renewSession(host = pcHost) {
+  renewing ??= doRenewSession(host)
+    .then((outcome) => {
+      lastRenewal = outcome;
+      return outcome;
+    })
+    .finally(() => {
+      renewing = null;
+    });
+  return renewing;
+}
+
+async function doRenewSession(host) {
+  if (!host || !mobile.deviceId || !mobile.secret) return 'none';
+  try {
+    const asked = await rawRequest(host, '/api/session/challenge', { method: 'POST', body: { deviceId: mobile.deviceId }, token: null });
+    const first = await asked.json().catch(() => ({}));
+    if (asked.status === 403 && first.code === 'unknown-device') return 'unknown';
+    if (asked.status === 404) return 'unsupported';
+    if (!asked.ok || typeof first.challenge !== 'string') return 'failed';
+    const proof = await hmacHex(mobile.secret, 'session|' + first.challenge);
+    const answered = await rawRequest(host, '/api/session/renew', { method: 'POST', body: { deviceId: mobile.deviceId, challenge: first.challenge, proof }, token: null });
+    const second = await answered.json().catch(() => ({}));
+    if (answered.status === 403 && second.code === 'unknown-device') return 'unknown';
+    if (!answered.ok || typeof second.token !== 'string') return 'failed';
+    mobile.token = second.token;
+    saveMobile();
+    return 'ok';
+  } catch {
+    return 'failed';
+  }
 }
 
 /** { status, json } sin tirar por un error HTTP: lo decide quien llama. Tira solo si no se llegó a la PC. */
@@ -228,9 +277,69 @@ async function pairWithCode(rawCode, typedHost, rawName = '') {
     body: { clientNonce, serverNonce, proof: await hmacHex(code, 'device|' + nonces), name: name || 'Celular Android' },
   });
   if (!response.ok) throw new Error('La PC rechazó el emparejamiento');
-  const { deviceId, sealedSecret } = await response.json();
-  mobile = { ...mobile, deviceId, secret: xorHex(sealedSecret, await hmacHex(code, 'seal|' + nonces)), token: null, name };
+  const { deviceId, sealedSecret, token } = await response.json();
+  // Vincular alcanza: la PC ya manda la sesión, sin usuario ni contraseña.
+  mobile = { ...mobile, deviceId, secret: xorHex(sealedSecret, await hmacHex(code, 'seal|' + nonces)), token: typeof token === 'string' ? token : null, name };
   usePc(host);
+}
+
+// --- Pedir permiso a la PC (red local, sin código) ---
+
+/** Si en esa dirección hay una PC de LP Cine Vault 2.0: { accepting }, o null. */
+async function pairHelloAt(host, timeoutMs) {
+  if (!isAllowedPcHost(host)) return null;
+  try {
+    const response = await rawRequest(host, '/api/pair/hello', { timeoutMs, token: null });
+    return response.ok ? parsePairHello(await response.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Busca PCs en la subred del celular (en la vista previa, solo el servicio simulado). `onFound({ host, value })` por cada una. */
+async function pairDiscover({ onFound, isCancelled }) {
+  let hosts;
+  if (isPreview) hosts = ['127.0.0.1'];
+  else {
+    const subnet = subnetOf(await localIpv4());
+    if (!subnet) throw new Error('No pude ver la red del celular. Conectalo al Wi-Fi de tu casa o escribí la dirección de la PC.');
+    hosts = subnetHosts(subnet);
+  }
+  return findAll(hosts, (host) => pairHelloAt(host, SCAN_TIMEOUT_MS), SCAN_CONCURRENCY, onFound, isCancelled);
+}
+
+/** Manda el pedido de permiso. Devuelve lo que hace falta para seguirlo, con el código de comprobación que la PC también muestra. */
+async function pairRequestStart(host, name) {
+  const keys = await pairNewKeys();
+  const response = await rawRequest(host, '/api/pair/request', { method: 'POST', body: { name, pub: b64uEncode(keys.pubRaw) }, token: null });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(json.error ?? 'La PC no aceptó el pedido');
+  const pcPub = b64uDecode(json.pub);
+  if (pcPub?.length !== 65 || pcPub[0] !== 4 || !/^[a-f0-9]{32}$/.test(json.requestId ?? '')) throw new Error('La PC respondió algo que no entiendo');
+  const derived = await pairDeriveKeys(keys.privateKey, pcPub);
+  return { host, requestId: json.requestId, code: await pairVerifyCode(keys.pubRaw, pcPub), ...derived };
+}
+
+/** Pregunta cómo va el pedido: 'pending', 'expired' (venció o la PC no lo permitió) o { deviceId, secret, token } si lo permitió. */
+async function pairRequestPoll(session) {
+  let response;
+  try {
+    const proof = await pairStatusProof(session.proofKey, session.requestId);
+    response = await rawRequest(session.host, '/api/pair/request/' + session.requestId + '/status', { method: 'POST', body: { proof }, token: null, timeoutMs: 8000 });
+  } catch {
+    return 'pending'; // una falla de la red no es un "no": se sigue esperando hasta que venza
+  }
+  if (response.status === 404 || response.status === 403) return 'expired';
+  if (!response.ok) return 'pending';
+  const json = await response.json().catch(() => ({}));
+  if (json.status !== 'approved') return 'pending';
+  return pairOpenResult(session.sealKey, session.requestId, json);
+}
+
+/** La PC permitió el pedido: el celular queda vinculado igual que con el QR (mismo formato guardado). */
+function pairComplete(session, result, name) {
+  mobile = { ...mobile, deviceId: result.deviceId, secret: result.secret, token: result.token, name };
+  usePc(session.host);
 }
 
 async function login(user, password) {
